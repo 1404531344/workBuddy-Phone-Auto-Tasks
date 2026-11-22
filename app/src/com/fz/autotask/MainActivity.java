@@ -54,7 +54,7 @@ public class MainActivity extends Activity {
     private final java.util.Map<String, String[]> statCache = new java.util.HashMap<>();
     /** uid -> {state, 展示文案}（旅行任务） */
     private final java.util.Map<String, String[]> travelCache = new java.util.HashMap<>();
-    /** uid -> {今日活跃分, 本月活跃天数}（火焰图标用） */
+    /** uid -> {今日活跃分, 本月活跃天数}（火焰图标用；今日分只用于取数，界面不展示） */
     private final java.util.Map<String, int[]> actCache = new java.util.HashMap<>();
     /** 正在跑的模块 id / 账号 uid：对应卡片上转圈，跑完清掉。 */
     private final java.util.Set<String> runningModules = new java.util.HashSet<>();
@@ -1513,7 +1513,7 @@ public class MainActivity extends Activity {
             if (act == null) {
                 b.append("查询中 / 未读\n");
             } else {
-                b.append("本月 ").append(act[1]).append(" 天，今日 ").append(act[0]).append(" 分\n");
+                b.append("本月 ").append(act[1]).append(" 天\n");
             }
         }
         b.append("\n火焰 = 各账号本月活跃天数相加 ÷（账号数 × 当月天数）。");
@@ -1571,16 +1571,13 @@ public class MainActivity extends Activity {
                     if (!d.ok) {
                         b.append("⚠ 拿不到活跃数据（网络或登录态问题）\n\n");
                     }
-                    b.append("今日活跃：").append(d.todayScore).append(" 分");
-                    b.append(d.todayScore <= 0 ? "（今天还没点亮）" : "").append("\n");
                     b.append("本月活跃：").append(d.monthDays).append(" / ")
                             .append(java.util.Calendar.getInstance()
                                     .getActualMaximum(java.util.Calendar.DAY_OF_MONTH)).append(" 天\n");
                     b.append("连续活跃：").append(d.streak).append(" 天（昨天没活跃就会断）\n");
                     b.append("补签卡：").append(d.makeupCards).append(" 张\n\n");
                     b.append("火焰 = 本月活跃天数 ÷ 当月天数，从月中开始慢慢往上填，满一个月全红。\n");
-                    b.append("「今日活跃」由对话上报（/v2/report）打点；\n");
-                    b.append("签到只加积分，不会点亮活跃地图 —— 两件事互不影响。");
+                    b.append("活跃地图随签到点亮：签到当天即计入活跃。");
                     txt = b.toString();
                 } catch (Throwable e) {
                     txt = "查询失败：" + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
@@ -2069,7 +2066,7 @@ public class MainActivity extends Activity {
                     } catch (Exception e) {
                         travelCache.put(a.uid, new String[]{"error", "未知"});
                     }
-                    // 火焰：今日活跃分 / 本月活跃天数（一次热力图，读不到就保持灰色）
+                    // 火焰：本月活跃天数（一次热力图，读不到就保持灰色）
                     try {
                         int[] hm = com.fz.autotask.modules.workbuddy.ActivityModule.todayAndMonth(a);
                         if (hm != null) {
