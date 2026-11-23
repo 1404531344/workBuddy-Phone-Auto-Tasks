@@ -65,9 +65,12 @@ public final class WorkBuddyTravel {
 
     public static List<Spot> spots(WorkBuddyAccount a) throws Exception {
         Http.Resp r = Http.get(base(a) + "/config", headers(a), TIMEOUT);
-        JSONObject doc = new JSONObject(r.body == null ? "{}" : r.body);
+        if (r.unauthorized()) {
+            throw new WorkBuddyClient.Unauthorized(r.body);
+        }
+        JSONObject doc = r.json();
         int code = doc.optInt("code", -1);
-        if (r.status == 401 || r.status == 403 || code == 401 || code == 403) {
+        if (code == 401 || code == 403) {
             throw new WorkBuddyClient.Unauthorized(r.body);
         }
         if (code != 0 && code != 200) {
@@ -103,9 +106,12 @@ public final class WorkBuddyTravel {
 
     public static State status(WorkBuddyAccount a) throws Exception {
         Http.Resp r = Http.get(base(a) + "/status", headers(a), TIMEOUT);
-        JSONObject doc = new JSONObject(r.body == null ? "{}" : r.body);
+        if (r.unauthorized()) {
+            throw new WorkBuddyClient.Unauthorized(r.body);
+        }
+        JSONObject doc = r.json();
         int code = doc.optInt("code", -1);
-        if (r.status == 401 || r.status == 403 || code == 401 || code == 403) {
+        if (code == 401 || code == 403) {
             throw new WorkBuddyClient.Unauthorized(r.body);
         }
         if (code != 0 && code != 200) {
@@ -140,9 +146,12 @@ public final class WorkBuddyTravel {
     public static String depart(WorkBuddyAccount a, int locationId, String locationName) throws Exception {
         Http.Resp r = Http.postJson(base(a) + "/depart",
                 headers(a), "{\"location_id\":" + locationId + "}", TIMEOUT);
-        JSONObject doc = new JSONObject(r.body == null ? "{}" : r.body);
+        if (r.unauthorized()) {
+            throw new WorkBuddyClient.Unauthorized(r.body);
+        }
+        JSONObject doc = r.json();
         int code = doc.optInt("code", -1);
-        if (r.status == 401 || r.status == 403 || code == 401 || code == 403) {
+        if (code == 401 || code == 403) {
             throw new WorkBuddyClient.Unauthorized(r.body);
         }
         if (code != 0 && code != 200) {
@@ -157,9 +166,12 @@ public final class WorkBuddyTravel {
     public static int claim(WorkBuddyAccount a, long recordId) throws Exception {
         String body = recordId > 0 ? "{\"record_id\":" + recordId + "}" : "{}";
         Http.Resp r = Http.postJson(base(a) + "/claim", headers(a), body, TIMEOUT);
-        JSONObject doc = new JSONObject(r.body == null ? "{}" : r.body);
+        if (r.unauthorized()) {
+            throw new WorkBuddyClient.Unauthorized(r.body);
+        }
+        JSONObject doc = r.json();
         int code = doc.optInt("code", -1);
-        if (r.status == 401 || r.status == 403 || code == 401 || code == 403) {
+        if (code == 401 || code == 403) {
             throw new WorkBuddyClient.Unauthorized(r.body);
         }
         if (code != 0 && code != 200) {

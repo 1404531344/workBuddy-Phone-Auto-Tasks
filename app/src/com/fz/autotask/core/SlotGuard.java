@@ -43,8 +43,9 @@ public final class SlotGuard {
             c.set(Calendar.SECOND, 0);
             c.set(Calendar.MILLISECOND, 0);
             long at = c.getTimeInMillis();
-            // 30 秒内的算「刚到点」，超过就是还没到点 → 取昨天那一轮
-            if (at > now + 30000L) {
+            // 还没到点就取昨天那一轮；5 秒宽限与 AlarmScheduler.nextTrigger 一致，
+            // 避免 08:59:40 打开 App 就把 09:00 槽判成「已过」而提前跑掉
+            if (at > now + 5000L) {
                 at -= 24 * 60 * 60 * 1000L;
             }
             if (at > best) {

@@ -269,12 +269,46 @@ public final class Config {
         }
         sp.edit().putString("modules_hidden", a.toString()).apply();
     }
-    /** 落库：顺手按 uid 去重（同一个 uid 只留最后一条），避免历史 bug 留下的重复账号。 */
+    /**
+     * 落库：按 uid 去重，且与当前已存账号合并。
+     *
+     * 手动一键签到和定时自动任务可能同时跑，两边各自把全量账号数组写回来；
+     * 如果只写自己的副本，后写者会把先写者刚刷新的新 token 覆盖掉。
+     * 这里以 uid 为键合并：传入的对象字段优先（它通常是刚刷新过 token 的），
+     * 传入没有的账号保留库里的，保证并发下不丢账号、不回退 token。
+     */
     public void saveWbAccounts(JSONArray arr) {
-        JSONArray clean = dedupeByUid(arr);
+        java.util.LinkedHashMap<String, JSONObject> byUid = new java.util.LinkedHashMap<>();
+        // 先放库里现有的，再用传入的覆盖 → 传入的优先
+        JSONArray cur = wbAccounts();
+        for (int i = 0; i < cur.length(); i++) {
+            JSONObject o = cur.optJSONObject(i);
+            if (o != null) {
+                String uid = o.optString("uid", "");
+                if (!uid.isEmpty() && !"null".equals(uid)) {
+                    byUid.put(uid, o);
+                }
+            }
+        }
+        JSONArray in = dedupeByUid(arr);
+        for (int i = 0; i < in.length(); i++) {
+            JSONObject o = in.optJSONObject(i);
+            if (o != null) {
+                String uid = o.optString("uid", "");
+                if (uid.isEmpty() || "null".equals(uid)) {
+                    byUid.put("__noud_" + i, o);
+                } else {
+                    byUid.put(uid, o);
+                }
+            }
+        }
+        JSONArray merged = new JSONArray();
+        for (JSONObject o : byUid.values()) {
+            merged.put(o);
+        }
         sp.edit()
-                .putString(K_WB_ACCOUNTS, clean.toString())
-                .putString(K_WB_BACKUP, clean.toString())
+                .putString(K_WB_ACCOUNTS, merged.toString())
+                .putString(K_WB_BACKUP, merged.toString())
                 .apply();
     }
 

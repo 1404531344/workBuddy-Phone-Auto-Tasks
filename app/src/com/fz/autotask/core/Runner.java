@@ -67,10 +67,16 @@ public final class Runner {
             long t0 = System.currentTimeMillis();
             try {
                 String r = m.run(cfg);
-                long ms = System.currentTimeMillis() - t0;
                 // 通知里不显示耗时，保持一行纯结果
                 lines.add(m.name() + "：" + (r == null ? "完成" : r));
-                okCount++;
+                // 模块内部把单账号异常吞进返回值（如 "0/2 账号…"），这种也算失败，
+                // 否则全账号网络失败会被当成成功登记 doneSlot，补跑机制就失效了
+                if (r != null && isModuleFailed(r)) {
+                    failCount++;
+                    Log.w(TAG, "module " + m.id() + " reported failure: " + r);
+                } else {
+                    okCount++;
+                }
             } catch (Throwable e) {
                 lines.add(m.name() + "：失败 - " + shortMsg(e));
                 failCount++;
@@ -147,6 +153,17 @@ public final class Runner {
         }
         AlarmScheduler.scheduleTravel(ctx, when);
     }
+    /** 模块返回值里出现 "0/N 账号" 或明确失败字样，视为失败，不能登记时段。 */
+    private static boolean isModuleFailed(String r) {
+        if (r == null || r.isEmpty()) {
+            return false;
+        }
+        if (r.matches("^0\\s*/\\s*[1-9]\\d*\\s*账号.*")) {
+            return true;
+        }
+        return r.contains("失败") && !r.contains("失败 0");
+    }
+
     private static String shortMsg(Throwable e) {
         String s = e.getMessage();
         if (s == null || s.trim().isEmpty()) {

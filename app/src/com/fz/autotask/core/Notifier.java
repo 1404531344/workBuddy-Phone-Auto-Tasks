@@ -45,7 +45,8 @@ public final class Notifier {
         done.setDescription("每天自动任务跑完后弹一条汇总");
         done.enableVibration(true);
         done.setVibrationPattern(new long[]{0, 250, 150, 250});
-        done.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+        // 汇总里含账号名/UID 与积分，锁屏未解锁时不展示
+        done.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
         nm.createNotificationChannel(done);
     }
 

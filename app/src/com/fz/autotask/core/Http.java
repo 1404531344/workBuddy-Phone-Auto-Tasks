@@ -21,6 +21,20 @@ public final class Http {
             return status >= 200 && status < 300;
         }
 
+        /** 鉴权失败必须在解析 JSON 之前判断：401/403 经常是空 body，先解析会误报 JSONException。 */
+        public boolean unauthorized() {
+            return status == 401 || status == 403;
+        }
+
+        /** 空 body 当空对象处理，避免 new JSONObject("") 抛异常掩盖真实的 401。 */
+        public org.json.JSONObject json() throws org.json.JSONException {
+            String b = body;
+            if (b == null || b.trim().isEmpty()) {
+                b = "{}";
+            }
+            return new org.json.JSONObject(b);
+        }
+
         @Override
         public String toString() {
             return "http " + status + (error.isEmpty() ? "" : " (" + error + ")");

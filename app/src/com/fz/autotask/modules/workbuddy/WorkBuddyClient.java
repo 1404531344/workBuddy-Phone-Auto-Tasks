@@ -94,14 +94,21 @@ public final class WorkBuddyClient {
     public static CheckinState status(WorkBuddyAccount a) throws Exception {
         String base = billingBase(a.region) + PREFIX;
         Http.Resp r = Http.postJson(base + "/checkin-activity-status", auth(a), "{}", TIMEOUT);
+        // 401/403 必须在回退前判定：回退端点可能返回 200，会把鉴权失败吞掉
+        if (r.unauthorized()) {
+            throw new Unauthorized(r.body);
+        }
         if (!r.ok()) {
             // 回退端点只会给全 0（实测 200 但 today_checked_in=false），
             // 只有它真的带数据时才采纳，否则把主端点的真实错误抛出去。
             Http.Resp r2 = Http.postJson(base + "/checkin-status", auth(a), "{}", TIMEOUT);
+            if (r2.unauthorized()) {
+                throw new Unauthorized(r2.body);
+            }
             boolean usable = false;
             if (r2.ok()) {
                 try {
-                    JSONObject d2 = new JSONObject(r2.body).optJSONObject("data");
+                    JSONObject d2 = r2.json().optJSONObject("data");
                     usable = d2 != null && (d2.optInt("total_credits", 0) > 0
                             || d2.optInt("daily_credit", 0) > 0
                             || d2.optBoolean("today_checked_in", false));
@@ -114,9 +121,9 @@ public final class WorkBuddyClient {
                 throw new Exception("状态查询 http=" + r.status + " " + snippet(r));
             }
         }
-        JSONObject doc = new JSONObject(r.body);
+        JSONObject doc = r.json();
         int code = doc.optInt("code", -1);
-        if (r.status == 401 || r.status == 403 || code == 401 || code == 403) {
+        if (code == 401 || code == 403) {
             throw new Unauthorized(r.body);
         }
         if (code != 0 && code != 200) {
@@ -147,7 +154,7 @@ public final class WorkBuddyClient {
             if (r.status >= 400 || r.body == null) {
                 return -1;
             }
-            JSONObject o = new JSONObject(r.body);
+            JSONObject o = r.json();
             JSONObject d = o.optJSONObject("data");
             if (d == null) {
                 return -1;
@@ -167,9 +174,12 @@ public final class WorkBuddyClient {
     public static String checkin(WorkBuddyAccount a) throws Exception {
         String url = billingBase(a.region) + PREFIX + "/daily-checkin";
         Http.Resp r = Http.postJson(url, auth(a), "{}", TIMEOUT);
-        JSONObject doc = new JSONObject(r.body);
+        if (r.unauthorized()) {
+            throw new Unauthorized(r.body);
+        }
+        JSONObject doc = r.json();
         int code = doc.optInt("code", -1);
-        if (r.status == 401 || r.status == 403 || code == 401 || code == 403) {
+        if (code == 401 || code == 403) {
             throw new Unauthorized(r.body);
         }
         String msg = doc.optString("msg", doc.optString("message", ""));
@@ -200,18 +210,22 @@ public final class WorkBuddyClient {
             h.put("X-Enterprise-Id", a.enterpriseId);
         }
         Http.Resp r = Http.postJson(url, h, "{}", TIMEOUT);
-        JSONObject doc = new JSONObject(r.body);
+        if (r.unauthorized()) {
+            throw new Unauthorized(r.body);
+        }
+        JSONObject doc = r.json();
         int code = doc.optInt("code", -1);
-        if (!r.ok() || code != 0) {
+        // 与其他端点统一：0 和 200 都算成功（之前只认 0，服务端回 200 时会永远刷新失败）
+        if (!r.ok() || (code != 0 && code != 200)) {
             throw new Exception("刷新失败 http " + r.status + " code=" + code + " " + doc.optString("msg"));
         }
         JSONObject d = doc.optJSONObject("data");
-        String at = d == null ? "" : d.optString("accessToken", "");
+        String at = d == null ? "" : d.optString("accessToken", d == null ? "" : d.optString("access_token", ""));
         if (at.isEmpty()) {
             throw new Exception("刷新返回空 accessToken，请在客户端重新登录");
         }
-        String rt = d.optString("refreshToken", "");
-        long expIn = d.optLong("expiresIn", 0L);
+        String rt = d.optString("refreshToken", d.optString("refresh_token", ""));
+        long expIn = d.optLong("expiresIn", d.optLong("expires_in", 0L));
 
         a.accessToken = at;
         if (!rt.isEmpty()) {
@@ -219,6 +233,9 @@ public final class WorkBuddyClient {
         }
         if (expIn > 0) {
             a.expiresAt = System.currentTimeMillis() + expIn * 1000L;
+        } else {
+            // 服务端没给有效期时按 2 小时估算，避免 expiresAt 一直是旧值导致每次都刷新
+            a.expiresAt = System.currentTimeMillis() + 2 * 60 * 60 * 1000L;
         }
     }
 

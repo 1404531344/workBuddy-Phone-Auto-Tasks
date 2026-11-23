@@ -51,11 +51,11 @@ public class MainActivity extends Activity {
     private boolean sortByCredit = true;
     private final java.util.Set<String> selected = new java.util.HashSet<>();
     private EditText searchEdit;
-    private final java.util.Map<String, String[]> statCache = new java.util.HashMap<>();
+    private final java.util.Map<String, String[]> statCache = new java.util.concurrent.ConcurrentHashMap<>();
     /** uid -> {state, 展示文案}（旅行任务） */
-    private final java.util.Map<String, String[]> travelCache = new java.util.HashMap<>();
+    private final java.util.Map<String, String[]> travelCache = new java.util.concurrent.ConcurrentHashMap<>();
     /** uid -> {今日活跃分, 本月活跃天数}（火焰图标用；今日分只用于取数，界面不展示） */
-    private final java.util.Map<String, int[]> actCache = new java.util.HashMap<>();
+    private final java.util.Map<String, int[]> actCache = new java.util.concurrent.ConcurrentHashMap<>();
     /** 正在跑的模块 id / 账号 uid：对应卡片上转圈，跑完清掉。 */
     private final java.util.Set<String> runningModules = new java.util.HashSet<>();
     private final java.util.Set<String> runningAccounts = new java.util.HashSet<>();
@@ -2666,7 +2666,6 @@ public class MainActivity extends Activity {
         if (slot == null) {
             return;
         }
-        final String current = runningModules == null ? "" : runningModules.toString();
         toast("补跑被系统冻结漏掉的 " + slot + " 时段…");
         new Thread(new Runnable() {
             @Override

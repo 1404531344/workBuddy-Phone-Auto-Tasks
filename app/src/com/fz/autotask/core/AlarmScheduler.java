@@ -330,17 +330,17 @@ public final class AlarmScheduler {
         new Config(ctx).setNextRunAt(0L);
     }
 
-    /** times 里至少有一个合法时间才算有效。 */
+    /** times 里至少有一个合法时间就算有效（非法项由 nextTrigger 自动跳过）。 */
     public static boolean timesValid(java.util.List<String> times) {
         if (times == null || times.isEmpty()) {
             return false;
         }
         for (String s : times) {
-            if (parse(s) == null) {
-                return false;
+            if (parse(s) != null) {
+                return true;
             }
         }
-        return true;
+        return false;
     }
 
     /** "01:40 · 09:00 · 21:00"，给界面显示用。 */
