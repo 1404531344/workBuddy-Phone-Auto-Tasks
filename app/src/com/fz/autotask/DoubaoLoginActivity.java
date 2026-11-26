@@ -174,13 +174,13 @@ public class DoubaoLoginActivity extends Activity {
                 boolean okResult;
                 String msgResult;
                 try {
-                    String seed = cookie.length() > 16 ? cookie.substring(0, 16) : cookie;
+                    String seed = DoubaoClient.seedFromCookie(cookie);
                     DoubaoClient.Status st = DoubaoClient.status(cookie, seed);
                     okResult = true;
                     msgResult = st.checkedIn ? "今天已签，登录态已保存" : "登录成功，今天可签";
-                } catch (DoubaoClient.NoTaskException e) {
-                    okResult = false;
-                    msgResult = "这个账号没有签到活动（工作版 / 飞书企业号），换个人豆包账号";
+                } catch (DoubaoClient.NeedPageException e) {
+                    okResult = true;
+                    msgResult = "登录成功（签到仅限电脑版，本 App 只查状态）";
                 } catch (DoubaoClient.AuthException e) {
                     okResult = false;
                     msgResult = "Cookie 无效或已过期，请重新登录";

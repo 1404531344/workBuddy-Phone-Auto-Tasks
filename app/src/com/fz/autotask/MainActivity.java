@@ -108,7 +108,7 @@ public class MainActivity extends Activity {
                 String dn = getIntent().getStringExtra("doubaonick");
                 o.put("name", dn == null || dn.isEmpty() ? "调试账号" : dn);
                 o.put("cookie", cookie);
-                o.put("seed", cookie.length() > 16 ? cookie.substring(0, 16) : cookie);
+                o.put("seed", com.fz.autotask.modules.doubao.DoubaoClient.seedFromCookie(cookie));
                 o.put("savedAt", System.currentTimeMillis());
                 arr.put(o);
                 cfg.saveDoubaoAccounts(arr);
@@ -697,7 +697,7 @@ public class MainActivity extends Activity {
         actions.setLayoutParams(alpRow);
 
         Button signAll = new Button(this);
-        signAll.setText("✓ 一键签到");
+        signAll.setText("查签到状态");
         signAll.setTextColor(0xFFFFFFFF);
         signAll.setTextSize(14);
         android.graphics.drawable.GradientDrawable gs = new android.graphics.drawable.GradientDrawable();
@@ -724,7 +724,7 @@ public class MainActivity extends Activity {
         root.addView(actions);
 
         TextView tip = new TextView(this);
-        tip.setText("每天自动领「天天领额度」。个人账号可用，工作版 / 飞书企业号没有签到活动。");
+        tip.setText("本 App 每天自动查签到状态。注意：豆包签到仅限电脑版客户端，手机端无法代签。");
         tip.setTextSize(11);
         tip.setTextColor(0xFF8A8F98);
         tip.setPadding(0, dp(2), 0, dp(6));
@@ -735,7 +735,7 @@ public class MainActivity extends Activity {
         root.addView(doubaoBox);
 
         TextView hint = new TextView(this);
-        hint.setText("登录态约 30 天有效，过期后卡片会显示「登录失效」，点「+ 登录 / 添加账号」重新扫码即可。");
+        hint.setText("签到仅限豆包电脑版客户端；本 App 只查询签到状态。登录态约 30 天有效，失效后重新扫码。");
         hint.setTextSize(11);
         hint.setTextColor(0xFF8A8F98);
         hint.setPadding(0, dp(10), 0, dp(4));
@@ -1074,8 +1074,8 @@ public class MainActivity extends Activity {
                             String.valueOf(s.rewardAmount),
                             String.valueOf(s.continuousDays),
                             String.valueOf(s.totalAmount)};
-                } catch (com.fz.autotask.modules.doubao.DoubaoClient.NoTaskException e) {
-                    val = new String[]{"-1", "—", "—", "无签到活动"};
+                } catch (com.fz.autotask.modules.doubao.DoubaoClient.NeedPageException e) {
+                    val = new String[]{"0", "—", "—", "需电脑版签到"};
                 } catch (com.fz.autotask.modules.doubao.DoubaoClient.AuthException e) {
                     val = new String[]{"-1", "—", "—", "登录失效"};
                 } catch (Throwable e) {
@@ -1097,46 +1097,24 @@ public class MainActivity extends Activity {
 
     /** seed 缺省用 cookie 前 16 位，与 DoubaoModule 一致。 */
     private static String seed(String cookie, String seed) {
-        if (seed != null && !seed.isEmpty()) {
-            return seed;
+        // 旧版本把 seed 存成 cookie 前 16 位，会让多个账号撞设备 ID；统一改用 sessionid 派生
+        String good = com.fz.autotask.modules.doubao.DoubaoClient.seedFromCookie(cookie);
+        if (seed != null && !seed.isEmpty() && !seed.equals(
+                cookie.length() > 16 ? cookie.substring(0, 16) : cookie)) {
+            return seed;   // 已是新格式
         }
-        return cookie.length() > 16 ? cookie.substring(0, 16) : cookie;
+        return good;
     }
 
-    /** 单独签一个豆包账号。 */
+    /** 豆包签到仅限电脑版客户端：这里只提示，不再尝试用网页/接口签到。 */
     private void doubaoSignOne(final String name, final String cookie, final String seed) {
-        toast("正在签到 " + name + "…");
-        new Thread(new Runnable() {
-            @Override
-            public void run() {
-                try {
-                    com.fz.autotask.modules.doubao.DoubaoClient.Result r =
-                            com.fz.autotask.modules.doubao.DoubaoClient.checkin(cookie, seed(cookie, seed));
-                    final String msg = r.signed
-                            ? (name + (r.credit > 0 ? " +" + r.credit + " 额度" : " 签到成功"))
-                            : (name + " 今日已签");
-                    runOnUiThread(new Runnable() {
-                        @Override
-                        public void run() {
-                            toast(msg);
-                            doubaoStatCache.clear();   // 签到后状态变了，重新查
-                            showDoubaoDetail();
-                        }
-                    });
-                } catch (Throwable e) {
-                    final String m = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
-                    runOnUiThread(new Runnable() {
-                        @Override
-                        public void run() {
-                            toast("签到失败：" + (m.length() > 40 ? m.substring(0, 40) : m));
-                        }
-                    });
-                }
-            }
-        }, "autotask-doubao-sign").start();
+        new android.app.AlertDialog.Builder(this)
+                .setTitle(name)
+                .setMessage("豆包的「天天领额度」签到仅限豆包电脑版客户端参与，手机端和网页都无法签到。\n\n本 App 每天会自动帮你查签到状态，并在卡片上显示今日是否已签。")
+                .setPositiveButton("知道了", null)
+                .show();
     }
 
-    /** 添加豆包 Cookie 弹窗：名称 + Cookie 两栏。 */
     /** 打开内嵌 WebView 登录豆包（扫码 / 手机号），成功后在 onActivityResult 存 Cookie。 */
     private void startDoubaoLogin() {
         try {
@@ -1165,7 +1143,7 @@ public class MainActivity extends Activity {
                 }
                 o.put("name", nick.trim());
                 o.put("cookie", cookie);
-                o.put("seed", cookie.length() > 16 ? cookie.substring(0, 16) : cookie);
+                o.put("seed", com.fz.autotask.modules.doubao.DoubaoClient.seedFromCookie(cookie));
                 o.put("savedAt", data.getLongExtra("savedAt", System.currentTimeMillis()));
                 arr.put(o);
                 cfg.saveDoubaoAccounts(arr);

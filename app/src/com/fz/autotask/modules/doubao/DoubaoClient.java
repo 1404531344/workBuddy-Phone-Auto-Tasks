@@ -44,9 +44,12 @@ public final class DoubaoClient {
         }
     }
 
-    /** 账号没有签到活动：不是故障，不要重试。 */
-    public static final class NoTaskException extends Exception {
-        public NoTaskException(String m) {
+    /**
+     * 签到活动仅限豆包电脑版客户端参与：网页端（含 WebView）没有签到入口，
+     * 直接调 landing/checkin 会返回 710010702。这不是账号没活动，也不是 cookie 失效。
+     */
+    public static final class NeedPageException extends Exception {
+        public NeedPageException(String m) {
             super(m);
         }
     }
@@ -64,6 +67,24 @@ public final class DoubaoClient {
     }
 
     private DoubaoClient() {
+    }
+
+    /**
+     * 派生设备 ID 用的 seed：必须取 sessionid 的值，不能用 cookie 前 16 位。
+     * cookie 开头常是 "i18next=zh-CN; dbx-…" 这种公共前缀，多个账号会算出相同的
+     * web_id/tea_uuid，服务端判定设备冲突 → 返回 710010702「无签到活动」（其实是 SIGNIN 被拦）。
+     */
+    public static String seedFromCookie(String cookie) {
+        if (cookie == null) {
+            return "";
+        }
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("(?:^|;\\s*)sessionid=([^;]+)").matcher(cookie);
+        if (m.find()) {
+            String sid = m.group(1).trim();
+            return sid.length() > 16 ? sid.substring(0, 16) : sid;
+        }
+        return cookie.length() > 16 ? cookie.substring(0, 16) : cookie;
     }
 
     /** 规整用户粘贴的 Cookie：可能带 "Cookie:" 前缀、换行、分号空格。 */
@@ -167,7 +188,7 @@ public final class DoubaoClient {
         return r.json();
     }
 
-    /** 查签到状态：Cookie 失效抛 AuthException，账号无签到活动抛 NoTaskException。 */
+    /** 查签到状态：Cookie 失效抛 AuthException，需官方页面签到抛 NeedPageException。 */
     public static Status status(String cookie, String seed) throws Exception {
         JSONObject doc = post(apiUrl(DETAIL_URL, seed), cookie,
                 "{\"campaign_group_code\":\"" + CAMPAIGN_GROUP + "\"}");
@@ -176,7 +197,7 @@ public final class DoubaoClient {
             throw new AuthException("豆包登录已过期（Cookie 失效）");
         }
         if (code == NO_ACTIVITY) {
-            throw new NoTaskException("这个豆包账号没有「每日签到」活动（可能是工作版 / 飞书企业号）");
+            throw new NeedPageException("该签到活动仅限豆包电脑版参与");
         }
         if (code != 0) {
             throw new Exception("豆包任务面板异常：" + doc.optString("msg", doc.optString("message", ""))
@@ -195,7 +216,7 @@ public final class DoubaoClient {
             }
         }
         if (task == null) {
-            throw new NoTaskException("这个豆包账号没有「每日签到」任务（工作版 / 飞书企业号没有这个玩法）");
+            throw new NeedPageException("该账号没有每日签到任务（可能不是个人版）");
         }
         JSONObject c = task.optJSONObject("daily_checkin");
         Status s = new Status();
@@ -231,7 +252,7 @@ public final class DoubaoClient {
             throw new AuthException("豆包登录已过期（Cookie 失效）");
         }
         if (code == NO_ACTIVITY) {
-            throw new NoTaskException("豆包说这个账号今天没有可领的签到活动");
+            throw new NeedPageException("签到仅限豆包电脑版客户端参与");
         }
         if (code != 0) {
             throw new Exception("豆包签到失败：" + doc.optString("msg", doc.optString("message", ""))
