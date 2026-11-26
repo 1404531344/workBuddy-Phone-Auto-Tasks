@@ -1,6 +1,6 @@
 # 自动任务（AutoTask）
 
-安卓上的「定时器」小工具：每天到点自动把 **WorkBuddy 签到 / 派猫猫旅行 / 活跃上报** 跑一遍，跑完只给你发一条通知。
+安卓上的「定时器」小工具：每天到点自动把 **WorkBuddy 签到 / 派猫猫旅行 / 活跃上报** 和 **豆包「天天领额度」** 跑一遍，跑完只给你发一条通知。
 不用常驻后台、不用看广告、不开 App 也能跑。
 
 ---
@@ -8,7 +8,7 @@
 ## 下载
 
 点右边 → [`AutoTask.apk`](AutoTask.apk) → 页面上的 **Download raw file** 按钮。
-（文件约 85 KB，Android 7.0 以上都能装。）
+（文件约 97 KB，Android 7.0 以上都能装。）
 
 ## 安装
 
@@ -47,6 +47,19 @@
 - 跑的时候对应卡片会转圈：首页哪张模块卡在跑就在标题右边转，账号页哪个号在跑就在徽章左边转。
 - 搜索框按名字 / UID 过滤；`积分排序 ▾` 按积分从高到低；`全选` + 🗑 批量删账号。
 - 想改显示名：**点一下账号名**，输入新名字保存。
+
+### 3. 豆包模块
+
+首页的 **豆包** 卡片是独立模块，自动领「天天领额度」，支持多账号，和 WorkBuddy 一样每天到点跑。
+
+- 进入豆包页：布局和 WorkBuddy 模块页一样 —— **搜索栏 / 全选 / 🗑 批量删 / ✓ 一键签到 / 添加账号**，
+  账号卡片带勾选框、签到状态、`[✓ 签到]` 单签。
+- **添加账号**：点「+ 登录 / 添加账号」→ 选「扫码 / 手机号登录（推荐）」，
+  在打开的页面里扫码或手机号登录豆包，登录后点「保存登录态」即可 —— 不用手动复制 Cookie。
+  也可以选「手动粘贴 Cookie」（浏览器登录 doubao.com → F12 → Network → 复制请求头的 Cookie）。
+- ⚠️ **只有个人豆包账号有签到**；工作版（DoubaoWork）/ 飞书企业账号没有这个活动，
+  App 会明确提示「无签到活动」，不会反复重试。
+- Cookie 失效时卡片会显示「Cookie 已失效，请重新添加」，重新登录一次即可。
 
 ---
 
@@ -123,13 +136,15 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 
 ```
 app/src/com/fz/autotask/
-├── MainActivity.java        两个页面（首页 / 模块页）全部在这里
+├── MainActivity.java        首页 / WorkBuddy 页 / 豆包页全部在这里
+├── DoubaoLoginActivity.java 豆包扫码 / 手机号登录（内嵌 WebView，登录后读 Cookie）
 ├── FlameView.java           活跃度火焰（emoji 🔥 + 按进度裁剪，从底部填）
 ├── core/                    宿主：AlarmScheduler 排闹钟、Runner 跑模块、Notifier 发通知、Config 存配置
 │   ├── SlotGuard.java       时段槽去重 + 漏跑判定（闹钟/看门狗/打开 App 只真跑一次）
 │   ├── RunLog.java          运行流水账（run.log，首页「上次运行」读它）
 │   └── WatchdogJob.java     JobScheduler 看门狗：每 30 分钟补跑漏掉的时段 / 补排闹钟
-└── modules/workbuddy/       WorkBuddy 模块：签到、旅行、活跃上报、OAuth 登录、账号模型
+├── modules/workbuddy/       WorkBuddy 模块：签到、旅行、活跃上报、OAuth 登录、账号模型
+└── modules/doubao/          豆包模块：detail 查状态 + checkin 领取（幂等），多账号 Cookie
 ```
 
 新增一个模块只要实现 `core/Module`（`id/name/description/run`）并在 `ModuleRegistry` 里注册一行。

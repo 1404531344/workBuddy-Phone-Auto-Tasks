@@ -34,6 +34,11 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".DoubaoLoginActivity"
+            android:label="豆包登录"
+            android:exported="false" />
+
         <receiver
             android:name=".core.TaskReceiver"
             android:exported="false" />
