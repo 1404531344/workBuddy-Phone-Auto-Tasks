@@ -64,21 +64,21 @@ public final class Runner {
             if ("workbuddy-travel".equals(m.id()) || "workbuddy-activity".equals(m.id())) {
                 continue;
             }
-            long t0 = System.currentTimeMillis();
             try {
                 String r = m.run(cfg);
-                // 通知里不显示耗时，保持一行纯结果
-                lines.add(m.name() + "：" + (r == null ? "完成" : r));
                 // 模块内部把单账号异常吞进返回值（如 "0/2 账号…"），这种也算失败，
                 // 否则全账号网络失败会被当成成功登记 doneSlot，补跑机制就失效了
-                if (r != null && isModuleFailed(r)) {
+                boolean failed = r != null && isModuleFailed(r);
+                // 每行带 ✓/✗：模块多了以后通知里一眼看出谁成功谁失败
+                lines.add((failed ? "✗ " : "✓ ") + m.name() + "：" + (r == null ? "完成" : r));
+                if (failed) {
                     failCount++;
                     Log.w(TAG, "module " + m.id() + " reported failure: " + r);
                 } else {
                     okCount++;
                 }
             } catch (Throwable e) {
-                lines.add(m.name() + "：失败 - " + shortMsg(e));
+                lines.add("✗ " + m.name() + "：失败 - " + shortMsg(e));
                 failCount++;
                 Log.w(TAG, "module " + m.id() + " failed", e);
             }
@@ -104,7 +104,25 @@ public final class Runner {
             cfg.setDoneSlot(SlotGuard.currentSlot(cfg.times(), System.currentTimeMillis()));
         }
 
-        Notifier.summary(ctx, "自动任务完成", lines.toArray(new String[0]));
+        // 通知用精简版：模块多了以后，完整明细（旅行/活跃/逐账号）会撑爆通知栏；
+        // 完整内容仍写 run.log 和「上次运行」，排障时能看到。
+        // 失败的模块排最前：通知折叠时默认只露第一行，失败必须让用户第一眼看到。
+        java.util.List<String> failedLines = new ArrayList<String>();
+        java.util.List<String> okLines = new ArrayList<String>();
+        for (String s : lines) {
+            if (s.startsWith("✗")) {
+                failedLines.add(brief(s));
+            } else {
+                okLines.add(brief(s));
+            }
+        }
+        java.util.List<String> ordered = new ArrayList<String>();
+        ordered.addAll(failedLines);
+        ordered.addAll(okLines);
+        String noticeTitle = failCount == 0
+                ? ("✓ " + okCount + " 个模块完成")
+                : ("⚠ " + failCount + " 个失败：" + failedNames(lines));
+        Notifier.summary(ctx, noticeTitle, ordered.toArray(new String[0]));
 
         // 自动任务开着才排下一次；关闭状态啥都不排
         if (cfg.autoOn()) {
@@ -153,6 +171,47 @@ public final class Runner {
         }
         AlarmScheduler.scheduleTravel(ctx, when);
     }
+    /** 标题里列出失败的模块名，如「豆包、WorkBuddy」，一眼知道谁出问题。 */
+    private static String failedNames(java.util.List<String> lines) {
+        StringBuilder sb = new StringBuilder();
+        for (String s : lines) {
+            if (!s.startsWith("✗")) {
+                continue;
+            }
+            int colon = s.indexOf('：');
+            String name = colon > 0 ? s.substring(2, colon) : s.substring(2);
+            if (sb.length() > 0) {
+                sb.append('、');
+            }
+            sb.append(name);
+        }
+        String out = sb.toString();
+        return out.length() > 24 ? out.substring(0, 24) + "…" : out;
+    }
+
+    /**
+     * 通知用的一行摘要：只留模块名 + 主结论，剪掉「；」后的子任务明细和「（）」里的逐账号明细。
+     * 以后新增模块不用改这里——任何模块返回值都按同一套规则压缩。
+     */
+    private static String brief(String line) {
+        if (line == null || line.isEmpty()) {
+            return "";
+        }
+        // 子任务明细：WorkBuddy 的 "；旅行：…；活跃：…" 只留签到主结论
+        int semi = line.indexOf('；');
+        String s = semi > 0 ? line.substring(0, semi) : line;
+        // 逐账号括号明细："豆包：0/1 账号，失败 1（小明 Cookie 失效）" 留前半
+        int paren = s.indexOf('（');
+        if (paren > 0) {
+            s = s.substring(0, paren).trim();
+        }
+        // 失败行把 "- " 后的堆栈式长消息也压一下
+        if (s.length() > 42) {
+            s = s.substring(0, 42) + "…";
+        }
+        return s;
+    }
+
     /** 模块返回值里出现 "0/N 账号" 或明确失败字样，视为失败，不能登记时段。 */
     private static boolean isModuleFailed(String r) {
         if (r == null || r.isEmpty()) {

@@ -98,8 +98,12 @@ public final class Notifier {
 
         if (lines.length > 1) {
             Notification.InboxStyle st = new Notification.InboxStyle();
-            for (int k = 0; k < lines.length && k < 8; k++) {
+            final int MAX = 6;   // 通知栏展开后最多 6 行，再多系统自己会截断
+            for (int k = 0; k < lines.length && k < MAX; k++) {
                 st.addLine(lines[k]);
+            }
+            if (lines.length > MAX) {
+                st.addLine("…另有 " + (lines.length - MAX) + " 个模块");
             }
             st.setSummaryText(lines.length + " 个模块");
             b.setStyle(st);

@@ -258,7 +258,12 @@ public class MainActivity extends Activity {
                         brief2.append(" · ");
                     }
                     int sem = seg.indexOf('；');
-                    brief2.append(sem > 0 ? seg.substring(0, sem) : seg);
+                    String main = sem > 0 ? seg.substring(0, sem) : seg;
+                    int paren = main.indexOf('（');
+                    if (paren > 0) {
+                        main = main.substring(0, paren).trim();
+                    }
+                    brief2.append(main);
                 }
                 first = brief2.toString();
             }
