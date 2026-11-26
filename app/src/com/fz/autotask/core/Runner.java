@@ -171,7 +171,7 @@ public final class Runner {
         }
         AlarmScheduler.scheduleTravel(ctx, when);
     }
-    /** 标题里列出失败的模块名，如「豆包、WorkBuddy」，一眼知道谁出问题。 */
+    /** 标题里列出失败的模块名，如「WorkBuddy、活跃」，一眼知道谁出问题。 */
     private static String failedNames(java.util.List<String> lines) {
         StringBuilder sb = new StringBuilder();
         for (String s : lines) {
@@ -200,7 +200,7 @@ public final class Runner {
         // 子任务明细：WorkBuddy 的 "；旅行：…；活跃：…" 只留签到主结论
         int semi = line.indexOf('；');
         String s = semi > 0 ? line.substring(0, semi) : line;
-        // 逐账号括号明细："豆包：0/1 账号，失败 1（小明 Cookie 失效）" 留前半
+        // 逐账号括号明细："WorkBuddy：0/1 账号，失败 1（小明 Cookie 失效）" 留前半
         int paren = s.indexOf('（');
         if (paren > 0) {
             s = s.substring(0, paren).trim();
