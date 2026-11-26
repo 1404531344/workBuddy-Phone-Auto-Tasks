@@ -28,6 +28,7 @@ public class DoubaoLoginActivity extends Activity {
 
     private WebView web;
     private TextView hint;
+    private String nickname = "";
     private static final String DOUBAO_HOME = "https://www.doubao.com/";
     private static final String DESKTOP_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
             + "(KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36";
@@ -107,6 +108,65 @@ public class DoubaoLoginActivity extends Activity {
             toast("还没读到登录 Cookie，请先在上方完成登录");
             return;
         }
+        // 先从页面里抓昵称（异步），拿到后再验证登录态
+        grabNickname(new Runnable() {
+            @Override public void run() {
+                verifyAndSave(cookie);
+            }
+        });
+    }
+
+    /**
+     * 豆包登录后页面里能读到昵称：优先从几个常见的 DOM 节点 / localStorage 取。
+     * 抓不到也无妨——用户可以在账号卡片上点名字自己改。
+     */
+    private void grabNickname(final Runnable done) {
+        if (web == null) {
+            done.run();
+            return;
+        }
+        final String js = "(function(){"
+                + "var n='';"
+                + "try{"
+                + "  var sels=['[class*=nickname]','[class*=user-name]','[class*=userName]',"
+                + "           '[data-testid*=nickname]','[class*=avatar] span'];"
+                + "  for(var i=0;i<sels.length&&!n;i++){"
+                + "    var e=document.querySelector(sels[i]);"
+                + "    if(e){var t=(e.innerText||e.textContent||'').trim();"
+                + "         if(t&&t.length<=20)n=t;}"
+                + "  }"
+                + "  if(!n){var ks=Object.keys(localStorage);"
+                + "    for(var j=0;j<ks.length&&!n;j++){"
+                + "      if(/nick|user|name/i.test(ks[j])){"
+                + "        var v=localStorage.getItem(ks[j])||'';"
+                + "        if(/^[\\u4e00-\\u9fa5A-Za-z0-9_ -]{1,20}$/.test(v))n=v;"
+                + "      }"
+                + "    }"
+                + "  }"
+                + "}catch(e){}"
+                + "return n;})()";
+        try {
+            web.evaluateJavascript(js, new android.webkit.ValueCallback<String>() {
+                @Override public void onReceiveValue(String v) {
+                    if (v != null && v.length() >= 2 && !"null".equals(v)) {
+                        String s = v;
+                        if (s.startsWith("\"") && s.endsWith("\"")) {
+                            s = s.substring(1, s.length() - 1);
+                        }
+                        if (s.length() <= 20) {
+                            nickname = s;
+                        }
+                    }
+                    done.run();
+                }
+            });
+        } catch (Throwable e) {
+            done.run();
+        }
+    }
+
+    /** 验证登录态，通过后把 cookie + 昵称回传。 */
+    private void verifyAndSave(final String cookie) {
         final ProgressDialog pd = ProgressDialog.show(this, "", "正在验证登录态…", true, false);
         new Thread(new Runnable() {
             @Override
@@ -114,7 +174,6 @@ public class DoubaoLoginActivity extends Activity {
                 boolean okResult;
                 String msgResult;
                 try {
-                    // 用 cookie 前 16 位当 seed，与 DoubaoModule 一致
                     String seed = cookie.length() > 16 ? cookie.substring(0, 16) : cookie;
                     DoubaoClient.Status st = DoubaoClient.status(cookie, seed);
                     okResult = true;
@@ -143,6 +202,8 @@ public class DoubaoLoginActivity extends Activity {
                         if (ok) {
                             android.content.Intent out = new android.content.Intent();
                             out.putExtra("cookie", cookie);
+                            out.putExtra("nickname", nickname);
+                            out.putExtra("savedAt", System.currentTimeMillis());
                             setResult(RESULT_OK, out);
                             finish();
                         }

@@ -105,9 +105,11 @@ public class MainActivity extends Activity {
                 String cookie = com.fz.autotask.modules.doubao.DoubaoClient.normalizeCookie(dc);
                 org.json.JSONArray arr = cfg.doubaoAccounts();
                 org.json.JSONObject o = new org.json.JSONObject();
-                o.put("name", "调试账号");
+                String dn = getIntent().getStringExtra("doubaonick");
+                o.put("name", dn == null || dn.isEmpty() ? "调试账号" : dn);
                 o.put("cookie", cookie);
                 o.put("seed", cookie.length() > 16 ? cookie.substring(0, 16) : cookie);
+                o.put("savedAt", System.currentTimeMillis());
                 arr.put(o);
                 cfg.saveDoubaoAccounts(arr);
             }
@@ -728,7 +730,7 @@ public class MainActivity extends Activity {
         root.addView(doubaoBox);
 
         TextView hint = new TextView(this);
-        hint.setText("获取 Cookie：电脑浏览器登录 doubao.com → F12 → Network → 点任一请求 → 复制请求头的 Cookie 整行。");
+        hint.setText("登录态约 30 天有效，过期后卡片会显示「登录失效」，点「+ 登录 / 添加账号」重新扫码即可。");
         hint.setTextSize(11);
         hint.setTextColor(0xFF8A8F98);
         hint.setPadding(0, dp(10), 0, dp(4));
@@ -898,9 +900,19 @@ public class MainActivity extends Activity {
             TextView nm = new TextView(this);
             nm.setText(name);
             nm.setTextSize(16);
+            final int editIdx = i;
+            nm.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    doubaoRename(editIdx, name);
+                }
+            });
             col.addView(nm);
             TextView sub = new TextView(this);
-            sub.setText("Cookie " + cookie.length() + " 字符 · 豆包个人账号");
+            long savedAt = o.optLong("savedAt", 0L);
+            String when = savedAt > 0
+                    ? new java.text.SimpleDateFormat("MM-dd", java.util.Locale.CHINA).format(new java.util.Date(savedAt)) + " 登录 · 约 30 天有效"
+                    : "登录于 · 约 30 天有效";
+            sub.setText(when);
             sub.setTextSize(10);
             sub.setTextColor(0xFF8A8F98);
             sub.setSingleLine(true);
@@ -1006,6 +1018,39 @@ public class MainActivity extends Activity {
         }, "autotask-doubao-all").start();
     }
 
+    /** 改豆包账号显示名（点卡片上的名字）。 */
+    private void doubaoRename(final int idx, final String oldName) {
+        final EditText e = new EditText(this);
+        e.setText(oldName);
+        e.setSingleLine(true);
+        e.setTextSize(14);
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("改账号名")
+                .setView(e)
+                .setPositiveButton("保存", new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface d, int w) {
+                        String v = e.getText().toString().trim();
+                        if (v.isEmpty()) {
+                            toast("名字不能为空");
+                            return;
+                        }
+                        org.json.JSONArray arr = cfg.doubaoAccounts();
+                        if (idx < 0 || idx >= arr.length()) {
+                            return;
+                        }
+                        try {
+                            arr.optJSONObject(idx).put("name", v);
+                            cfg.saveDoubaoAccounts(arr);
+                            toast("已改名为 " + v);
+                            showDoubaoDetail();
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
     /** 查一个豆包账号的额度 / 连登 / 签到状态，写缓存后重绘（避免每次重绘都重复请求）。 */
     private void queryDoubaoInfo(final String key, final String name,
                                  final String cookie, final String seed) {
@@ -1109,13 +1154,17 @@ public class MainActivity extends Activity {
             org.json.JSONArray arr = cfg.doubaoAccounts();
             org.json.JSONObject o = new org.json.JSONObject();
             try {
-                String name = "豆包 " + (arr.length() + 1);
-                o.put("name", name);
+                String nick = data.getStringExtra("nickname");
+                if (nick == null || nick.trim().isEmpty()) {
+                    nick = "豆包 " + (arr.length() + 1);
+                }
+                o.put("name", nick.trim());
                 o.put("cookie", cookie);
                 o.put("seed", cookie.length() > 16 ? cookie.substring(0, 16) : cookie);
+                o.put("savedAt", data.getLongExtra("savedAt", System.currentTimeMillis()));
                 arr.put(o);
                 cfg.saveDoubaoAccounts(arr);
-                toast("已添加 " + name);
+                toast("已添加 " + nick.trim());
             } catch (Throwable ignored) {
             }
             if (!onHome) {
