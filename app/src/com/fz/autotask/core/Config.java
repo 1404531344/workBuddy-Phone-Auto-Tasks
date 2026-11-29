@@ -24,6 +24,7 @@ public final class Config {
     public static final String K_REPORT_COUNT = "activity_report_count"; // 每次活跃上报的条数
     public static final String K_TIMES_MIGRATED = "times_migrated"; // 单时段 → 多时段的一次性迁移标记
     public static final String K_DONE_SLOT = "done_slot"; // 最近一次「已跑过」的时段，如 2026-11-22 00:00
+    public static final String K_DOUBAO_ACCOUNTS = "doubao_accounts"; // 豆包 Cookie 数组 [{name,cookie}]
 
     public static final String K_AUTO = "auto_on";           // 是否开启「每天自动运行」，默认关
     public static final String K_SELFTEST_AT = "selftest_at";     // 自检闹钟计划时间
@@ -373,5 +374,20 @@ public final class Config {
 
     public void setNextRunAt(long ms) {
         sp.edit().putLong(K_NEXT_RUN, ms).apply();
+    }
+
+    // ---------- 豆包账号（登录 Cookie） ----------
+
+    /** 豆包账号数组，每项 {name, cookie}；没有返回空数组。 */
+    public JSONArray doubaoAccounts() {
+        try {
+            return new JSONArray(sp.getString(K_DOUBAO_ACCOUNTS, "[]"));
+        } catch (Exception e) {
+            return new JSONArray();
+        }
+    }
+
+    public void saveDoubaoAccounts(JSONArray arr) {
+        sp.edit().putString(K_DOUBAO_ACCOUNTS, arr == null ? "[]" : arr.toString()).apply();
     }
 }

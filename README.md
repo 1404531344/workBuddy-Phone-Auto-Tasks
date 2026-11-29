@@ -1,7 +1,7 @@
 # 自动任务（AutoTask）— 安卓宿主 + 可插拔模块
 
 一个「定时器 + 汇总通知」的极简宿主：每天在你设定的时间静默跑一遍所有已启用模块，全部完成后只发一条通知。
-内置模块：**WorkBuddy 每日签到**（等于把 BuddySwitch 的自动签到搬到手机上），另有旅行、活跃两个子任务；模块可插拔，加新模块只改一行。
+内置模块：**WorkBuddy 每日签到**（等于把 BuddySwitch 的自动签到搬到手机上）和 **豆包「天天领额度」签到**（Cookie 登录，签到接口幂等）；模块可插拔，加新模块只改一行。
 
 - 包名：`com.fz.autotask`
 - APK：`D:\Tools\autotask\AutoTask.apk`（约 89 KB，自签名）
@@ -396,5 +396,53 @@ u0a199:com.fz.autotask +384ms running, 3 wakeups:
   ```
   adb shell am start -n com.fz.autotask/.MainActivity --ez runall true
   adb shell am start -n com.fz.autotask/.MainActivity --es runmod workbuddy-activity
+  adb shell am start -n com.fz.autotask/.MainActivity --es runmod doubao
   adb shell am start -n com.fz.autotask/.MainActivity --es settime 0410
   ```
+
+## 豆包模块（2026-11-30 重新加入）
+
+首页「豆包」卡片 = 独立模块（`modules/doubao/`），支持多账号 Cookie 登录。
+
+### 签到原理
+
+签到接口 **幂等**：已签到返回 `idempotent=true`，未签到则签到成功。
+不需要单独查询状态——直接调 checkin，响应里带 `checked_in` / `continuous_days` / `reward_amount`。
+
+### 接口契约
+
+```
+POST https://www.doubao.com/alice/ug/campaign/landing/checkin?<参数>
+Body: {"scene":"pc_incentive_task_mvp_v3"}
+```
+
+**必需参数**（缺任何一个都返回 710010702）：
+- `runtime_version=3.47.4` — 客户端运行时版本
+- `pc_version=2.38.16` — PC 客户端版本
+
+完整参数集：
+```
+version_code=20800&language=zh&device_platform=web
+&doubao_device_platform=desktop&aid=582478&samantha_web=1
+&web_platform=desktop&use-olympus-account=1
+&runtime_version=3.47.4&pc_version=2.38.16
+```
+
+不需要 a_bogus / msToken / device_id / web_id / tea_uuid——curl 纯 HTTP 即可签到。
+
+### 登录方式
+
+内嵌 WebView（`DoubaoLoginActivity`）加载 doubao.com，用户扫码或手机号登录后，
+从 `CookieManager` 读 Cookie，验证 sessionid 有效后保存。
+
+### 调试
+
+```
+adb shell am start -n com.fz.autotask/.MainActivity --es runmod doubao
+```
+
+### 逆向过程（2026-11-30）
+
+通过 CDP（Chrome DevTools Protocol）连接豆包 PC 客户端（Chromium 内核），
+开启 `--remote-debugging-port=9222`，抓到真实签到请求。
+逐项测试参数必要性，发现之前失败的根本原因是缺少 `runtime_version` 和 `pc_version`。
