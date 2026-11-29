@@ -441,6 +441,20 @@ version_code=20800&language=zh&device_platform=web
 adb shell am start -n com.fz.autotask/.MainActivity --es runmod doubao
 ```
 
+### 界面（与 WorkBuddy 模块页同款）
+
+豆包页顶部有**搜索栏**（按账号名过滤）、**全选**、**🗑 批量删除**、
+**✓ 一键签到**、**+ 添加账号**。
+
+账号卡片显示：
+- 头像（账号名首字）+ 昵称（**点名字可改名**）
+- 徽章：已签到 / 未签到 / Cookie 失效
+- 统计行：连登 N 天、签到额度、签到日期
+- 登录时间（Cookie 保存时间）
+- 单个「签到」按钮
+
+签到后状态写内存缓存，卡片和徽章立即刷新；每天定时任务自动签到，通知里汇总结果。
+
 ### 逆向过程（2026-11-30）
 
 通过 CDP（Chrome DevTools Protocol）连接豆包 PC 客户端（Chromium 内核），

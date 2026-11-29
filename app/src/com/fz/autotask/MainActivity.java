@@ -604,9 +604,13 @@ public class MainActivity extends Activity {
 
     // ==================== 豆包模块页 ====================
 
-    private LinearLayout doubaoBox;
-    private final java.util.Set<String> doubaoSelected = new java.util.HashSet<>();
     private EditText doubaoSearch;
+    private LinearLayout doubaoBox;
+    private Button doubaoSelAll;
+    private final java.util.Set<String> doubaoSelected = new java.util.HashSet<>();
+    /** 豆包签到结果缓存：index -> {连登天数, 额度, 签到日期, 是否已签} */
+    private final java.util.Map<String, String[]> doubaoStatCache =
+            new java.util.concurrent.ConcurrentHashMap<>();
 
     private void showDoubaoDetail() {
         onHome = false;
@@ -636,10 +640,47 @@ public class MainActivity extends Activity {
         });
         root.addView(back);
 
-        // 操作按钮行
+        // 搜索栏 + 全选 + 删除（与 WorkBuddy 页同款布局）
+        LinearLayout tools = new LinearLayout(this);
+        tools.setOrientation(LinearLayout.HORIZONTAL);
+        tools.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        tools.setPadding(0, dp(6), 0, dp(6));
+
+        doubaoSearch = new EditText(this);
+        doubaoSearch.setSingleLine(true);
+        doubaoSearch.setHint("搜索账号名");
+        doubaoSearch.setTextSize(13);
+        tools.addView(doubaoSearch, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        doubaoSelAll = new Button(this);
+        doubaoSelAll.setText("全选");
+        doubaoSelAll.setTextSize(12);
+        doubaoSelAll.setTextColor(0xFF4A4F57);
+        doubaoSelAll.setBackground(null);
+        doubaoSelAll.setPadding(dp(8), dp(4), dp(8), dp(4));
+        doubaoSelAll.setMinWidth(0);
+        doubaoSelAll.setMinimumWidth(0);
+        tools.addView(doubaoSelAll);
+
+        Button delBtn = new Button(this);
+        delBtn.setText("🗑");
+        delBtn.setTextSize(15);
+        delBtn.setTextColor(0xFF4A4F57);
+        delBtn.setBackground(null);
+        delBtn.setPadding(dp(10), dp(4), dp(6), dp(4));
+        delBtn.setMinWidth(0);
+        delBtn.setMinimumWidth(0);
+        tools.addView(delBtn);
+        root.addView(tools);
+
+        // 一键签到 + 添加账号
         LinearLayout actions = new LinearLayout(this);
         actions.setOrientation(LinearLayout.HORIZONTAL);
-        actions.setPadding(0, dp(8), 0, dp(8));
+        LinearLayout.LayoutParams alpRow = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        alpRow.bottomMargin = dp(12);
+        actions.setLayoutParams(alpRow);
 
         Button signAll = new Button(this);
         signAll.setText("✓ 一键签到");
@@ -649,9 +690,9 @@ public class MainActivity extends Activity {
         gs.setColor(0xFF3B82F6);
         gs.setCornerRadius(dp(10));
         signAll.setBackground(gs);
-        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(0, dp(40), 1f);
-        alp.rightMargin = dp(10);
-        signAll.setLayoutParams(alp);
+        LinearLayout.LayoutParams alpSign = new LinearLayout.LayoutParams(dp(124), dp(40));
+        alpSign.rightMargin = dp(10);
+        signAll.setLayoutParams(alpSign);
         signAll.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { doubaoSignAll(); }
         });
@@ -666,6 +707,7 @@ public class MainActivity extends Activity {
         gb.setCornerRadius(dp(10));
         addBtn.setBackground(gb);
         addBtn.setLayoutParams(new LinearLayout.LayoutParams(0, dp(40), 1f));
+        addBtn.setPadding(dp(16), 0, dp(16), 0);
         addBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { startDoubaoLogin(); }
         });
@@ -685,6 +727,62 @@ public class MainActivity extends Activity {
         doubaoBox.setOrientation(LinearLayout.VERTICAL);
         root.addView(doubaoBox);
 
+        // 搜索监听
+        doubaoSearch.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int st, int c, int a) {}
+            @Override public void onTextChanged(CharSequence s, int st, int b, int c) {}
+            @Override public void afterTextChanged(android.text.Editable s) {
+                renderDoubaoAccounts();
+            }
+        });
+
+        // 全选
+        doubaoSelAll.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                org.json.JSONArray arr = cfg.doubaoAccounts();
+                boolean all = arr.length() > 0;
+                for (int i = 0; i < arr.length(); i++) {
+                    org.json.JSONObject o = arr.optJSONObject(i);
+                    if (o == null) continue;
+                    if (!doubaoSelected.contains(String.valueOf(i))) { all = false; break; }
+                }
+                doubaoSelected.clear();
+                if (!all) {
+                    for (int i = 0; i < arr.length(); i++) {
+                        doubaoSelected.add(String.valueOf(i));
+                    }
+                }
+                renderDoubaoAccounts();
+            }
+        });
+
+        // 删除
+        delBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (doubaoSelected.isEmpty()) { toast("先勾选要删的账号"); return; }
+                final int n = doubaoSelected.size();
+                new android.app.AlertDialog.Builder(MainActivity.this)
+                        .setMessage("删除选中的 " + n + " 个账号？")
+                        .setPositiveButton("删除", new android.content.DialogInterface.OnClickListener() {
+                            @Override public void onClick(android.content.DialogInterface d, int w) {
+                                org.json.JSONArray arr = cfg.doubaoAccounts();
+                                org.json.JSONArray out = new org.json.JSONArray();
+                                for (int i = 0; i < arr.length(); i++) {
+                                    if (!doubaoSelected.contains(String.valueOf(i))) {
+                                        out.put(arr.optJSONObject(i));
+                                    }
+                                }
+                                doubaoSelected.clear();
+                                cfg.saveDoubaoAccounts(out);
+                                renderDoubaoAccounts();
+                                toast("已删除 " + n + " 个");
+                            }
+                        })
+                        .setNegativeButton("取消", null)
+                        .show();
+            }
+        });
+
         renderDoubaoAccounts();
         scroll.addView(root);
         return scroll;
@@ -694,118 +792,271 @@ public class MainActivity extends Activity {
         if (doubaoBox == null) return;
         doubaoBox.removeAllViews();
         org.json.JSONArray arr = cfg.doubaoAccounts();
+        String q = doubaoSearch == null ? "" : doubaoSearch.getText().toString().trim().toLowerCase();
 
-        if (arr.length() == 0) {
-            TextView empty = new TextView(this);
-            empty.setText("还没有豆包账号\n点上方「添加账号」扫码登录");
-            empty.setTextSize(14);
-            empty.setTextColor(0xFF8A8F98);
-            empty.setGravity(android.view.Gravity.CENTER);
-            empty.setPadding(0, dp(40), 0, dp(40));
-            doubaoBox.addView(empty);
-            return;
-        }
-
+        // 清理已删除账号的勾选
+        java.util.Set<String> alive = new java.util.HashSet<>();
         for (int i = 0; i < arr.length(); i++) {
-            final int idx = i;
+            alive.add(String.valueOf(i));
+        }
+        doubaoSelected.retainAll(alive);
+
+        int shown = 0;
+        for (int i = 0; i < arr.length(); i++) {
             org.json.JSONObject o = arr.optJSONObject(i);
             if (o == null) continue;
-
             String name = o.optString("name", "豆包 " + (i + 1));
-            String cookie = o.optString("cookie", "");
-            boolean valid = com.fz.autotask.modules.doubao.DoubaoClient.isValidCookie(cookie);
+            if (!q.isEmpty() && !name.toLowerCase().contains(q)) continue;
+            doubaoBox.addView(buildDoubaoCard(i, o));
+            shown++;
+        }
 
-            // 卡片
-            LinearLayout card = new LinearLayout(this);
-            card.setOrientation(LinearLayout.VERTICAL);
-            card.setPadding(dp(12), dp(10), dp(12), dp(10));
-            android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
-            bg.setColor(0xFFFFFFFF);
-            bg.setCornerRadius(dp(12));
-            bg.setStroke(dp(1), 0xFFE5E7EB);
-            card.setBackground(bg);
-            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            cp.bottomMargin = dp(8);
-            card.setLayoutParams(cp);
+        // 更新全选按钮文字
+        boolean all = arr.length() > 0;
+        for (int i = 0; i < arr.length(); i++) {
+            if (!doubaoSelected.contains(String.valueOf(i))) { all = false; break; }
+        }
+        doubaoSelAll.setText(all ? "取消全选" : "全选");
 
-            // 名字 + 状态
-            LinearLayout topRow = new LinearLayout(this);
-            topRow.setOrientation(LinearLayout.HORIZONTAL);
-            topRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
-
-            TextView nameView = new TextView(this);
-            nameView.setText(name);
-            nameView.setTextSize(15);
-            nameView.setTextColor(0xFF1A1D23);
-            nameView.setLayoutParams(new LinearLayout.LayoutParams(0,
-                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-            topRow.addView(nameView);
-
-            TextView badge = new TextView(this);
-            badge.setText(valid ? "已登录" : "Cookie 失效");
-            badge.setTextSize(11);
-            badge.setTextColor(valid ? 0xFF1E9E58 : 0xFFDC2626);
-            badge.setPadding(dp(6), dp(2), dp(6), dp(2));
-            android.graphics.drawable.GradientDrawable bb = new android.graphics.drawable.GradientDrawable();
-            bb.setColor(valid ? 0xFFE8F6EE : 0xFFFEF2F2);
-            bb.setCornerRadius(dp(4));
-            badge.setBackground(bb);
-            topRow.addView(badge);
-            card.addView(topRow);
-
-            // 按钮行
-            LinearLayout btnRow = new LinearLayout(this);
-            btnRow.setOrientation(LinearLayout.HORIZONTAL);
-            btnRow.setPadding(0, dp(8), 0, 0);
-
-            Button delBtn = new Button(this);
-            delBtn.setText("🗑 删除");
-            delBtn.setTextSize(12);
-            delBtn.setTextColor(0xFFDC2626);
-            delBtn.setBackground(null);
-            delBtn.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) {
-                    new android.app.AlertDialog.Builder(MainActivity.this)
-                            .setTitle("删除账号")
-                            .setMessage("确定删除这个豆包账号？")
-                            .setPositiveButton("删除", new android.content.DialogInterface.OnClickListener() {
-                                @Override public void onClick(android.content.DialogInterface d, int w) {
-                                    org.json.JSONArray arr = cfg.doubaoAccounts();
-                                    org.json.JSONArray out = new org.json.JSONArray();
-                                    for (int j = 0; j < arr.length(); j++) {
-                                        if (j != idx) out.put(arr.optJSONObject(j));
-                                    }
-                                    cfg.saveDoubaoAccounts(out);
-                                    renderDoubaoAccounts();
-                                }
-                            })
-                            .setNegativeButton("取消", null)
-                            .show();
-                }
-            });
-            btnRow.addView(delBtn);
-            card.addView(btnRow);
-
-            doubaoBox.addView(card);
+        if (shown == 0) {
+            TextView t = new TextView(this);
+            t.setText(arr.length() == 0 ? "（还没有账号，点「+ 添加账号」扫码登录）" : "（没有匹配的账号）");
+            t.setTextSize(12);
+            t.setTextColor(0xFF8A8F98);
+            t.setPadding(0, dp(8), 0, dp(8));
+            doubaoBox.addView(t);
         }
     }
 
-    private void doubaoSignAll() {
-        org.json.JSONArray arr = cfg.doubaoAccounts();
-        if (arr.length() == 0) {
-            toast("还没有豆包账号，请先添加");
-            return;
+    /** 豆包账号卡片：勾选框 + 头像 + 名字 + 徽章 + 统计行。 */
+    private View buildDoubaoCard(final int idx, final org.json.JSONObject o) {
+        String name = o.optString("name", "豆包 " + (idx + 1));
+        String cookie = o.optString("cookie", "");
+        long savedAt = o.optLong("savedAt", 0);
+        boolean valid = com.fz.autotask.modules.doubao.DoubaoClient.isValidCookie(cookie);
+        String key = String.valueOf(idx);
+        String[] stat = doubaoStatCache.get(key);
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(12), dp(10), dp(12), dp(10));
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+        bg.setColor(0xFFFFFFFF);
+        bg.setCornerRadius(dp(12));
+        bg.setStroke(dp(1), 0xFFE5E7EB);
+        card.setBackground(bg);
+        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        cp.bottomMargin = dp(8);
+        card.setLayoutParams(cp);
+
+        // 第一行：勾选框 + 头像 + 名字 + 徽章
+        LinearLayout topRow = new LinearLayout(this);
+        topRow.setOrientation(LinearLayout.HORIZONTAL);
+        topRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
+
+        android.widget.CheckBox cb = new android.widget.CheckBox(this);
+        cb.setChecked(doubaoSelected.contains(key));
+        cb.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean checked) {
+                if (checked) doubaoSelected.add(key); else doubaoSelected.remove(key);
+            }
+        });
+        topRow.addView(cb);
+
+        // 头像（首字圆形）
+        TextView avatar = new TextView(this);
+        avatar.setText(name.isEmpty() ? "豆" : name.substring(0, 1));
+        avatar.setTextSize(16);
+        avatar.setTextColor(0xFFFFFFFF);
+        avatar.setGravity(android.view.Gravity.CENTER);
+        android.graphics.drawable.GradientDrawable ab = new android.graphics.drawable.GradientDrawable();
+        ab.setColor(0xFF3B82F6);
+        ab.setCornerRadius(dp(18));
+        avatar.setBackground(ab);
+        LinearLayout.LayoutParams avp = new LinearLayout.LayoutParams(dp(36), dp(36));
+        avp.rightMargin = dp(10);
+        avatar.setLayoutParams(avp);
+        topRow.addView(avatar);
+
+        // 名字（可点击改名）
+        TextView nameView = new TextView(this);
+        nameView.setText(name);
+        nameView.setTextSize(15);
+        nameView.setTextColor(0xFF1A1D23);
+        nameView.setLayoutParams(new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        nameView.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { doubaoRename(idx, o.optString("name", "")); }
+        });
+        topRow.addView(nameView);
+
+        // 徽章
+        TextView badge = new TextView(this);
+        String badgeText;
+        int badgeColor, badgeBg;
+        if (!valid) {
+            badgeText = "Cookie 失效"; badgeColor = 0xFFDC2626; badgeBg = 0xFFFEF2F2;
+        } else if (stat != null && "1".equals(stat[3])) {
+            badgeText = "已签到"; badgeColor = 0xFF1E9E58; badgeBg = 0xFFE8F6EE;
+        } else if (stat != null && "0".equals(stat[3])) {
+            badgeText = "未签到"; badgeColor = 0xFFD97706; badgeBg = 0xFFFEF3C7;
+        } else {
+            badgeText = "已登录"; badgeColor = 0xFF1E9E58; badgeBg = 0xFFE8F6EE;
         }
-        toast("正在签到…");
+        badge.setText(badgeText);
+        badge.setTextSize(11);
+        badge.setTextColor(badgeColor);
+        badge.setPadding(dp(6), dp(2), dp(6), dp(2));
+        android.graphics.drawable.GradientDrawable bb = new android.graphics.drawable.GradientDrawable();
+        bb.setColor(badgeBg);
+        bb.setCornerRadius(dp(4));
+        badge.setBackground(bb);
+        topRow.addView(badge);
+        card.addView(topRow);
+
+        // 第二行：统计信息
+        if (stat != null) {
+            TextView statView = new TextView(this);
+            StringBuilder sb = new StringBuilder();
+            if (stat[0] != null && !stat[0].isEmpty()) sb.append("连登 ").append(stat[0]).append(" 天");
+            if (stat[1] != null && !stat[1].isEmpty()) sb.append("　额度 ").append(stat[1]);
+            if (stat[2] != null && !stat[2].isEmpty()) sb.append("　").append(stat[2]);
+            statView.setText(sb.toString());
+            statView.setTextSize(12);
+            statView.setTextColor(0xFF4A4F57);
+            statView.setPadding(dp(46), dp(4), 0, 0);
+            card.addView(statView);
+        }
+
+        // 第三行：Cookie 保存时间
+        if (savedAt > 0) {
+            TextView timeView = new TextView(this);
+            java.text.SimpleDateFormat sdf = new java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.CHINA);
+            timeView.setText("登录时间 " + sdf.format(new java.util.Date(savedAt)));
+            timeView.setTextSize(11);
+            timeView.setTextColor(0xFF8A8F98);
+            timeView.setPadding(dp(46), dp(2), 0, 0);
+            card.addView(timeView);
+        }
+
+        // 签到按钮（单个账号签到）
+        LinearLayout btnRow = new LinearLayout(this);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+        btnRow.setPadding(dp(46), dp(8), 0, 0);
+
+        Button signOne = new Button(this);
+        signOne.setText("签到");
+        signOne.setTextSize(12);
+        signOne.setTextColor(0xFF3B82F6);
+        signOne.setBackground(null);
+        signOne.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { doubaoSignOne(idx); }
+        });
+        btnRow.addView(signOne);
+        card.addView(btnRow);
+
+        return card;
+    }
+
+    /** 改豆包账号显示名。 */
+    private void doubaoRename(final int idx, final String oldName) {
+        final EditText input = new EditText(this);
+        input.setText(oldName);
+        input.setSelection(input.getText().length());
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("修改账号名")
+                .setView(input)
+                .setPositiveButton("保存", new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface d, int w) {
+                        String newName = input.getText().toString().trim();
+                        if (newName.isEmpty()) return;
+                        org.json.JSONArray arr = cfg.doubaoAccounts();
+                        org.json.JSONObject o = arr.optJSONObject(idx);
+                        if (o != null) {
+                            try { o.put("name", newName); } catch (Exception ignored) {}
+                            cfg.saveDoubaoAccounts(arr);
+                            renderDoubaoAccounts();
+                        }
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    /** 签到单个豆包账号。 */
+    private void doubaoSignOne(final int idx) {
+        org.json.JSONArray arr = cfg.doubaoAccounts();
+        org.json.JSONObject o = arr.optJSONObject(idx);
+        if (o == null) return;
+        String cookie = o.optString("cookie", "");
+        String name = o.optString("name", "豆包 " + (idx + 1));
+        toast("正在签到 " + name + "…");
+        final String fCookie = cookie;
+        final String fKey = String.valueOf(idx);
         new Thread(new Runnable() {
             @Override public void run() {
                 try {
-                    String result = new com.fz.autotask.modules.doubao.DoubaoModule().run(cfg);
-                    final String msg = result;
+                    final com.fz.autotask.modules.doubao.DoubaoClient.Result r =
+                            com.fz.autotask.modules.doubao.DoubaoClient.checkin(fCookie);
                     runOnUiThread(new Runnable() {
                         @Override public void run() {
-                            toast(msg);
+                            if (r.code == 0) {
+                                doubaoStatCache.put(fKey, new String[]{
+                                        String.valueOf(r.continuousDays),
+                                        String.valueOf(r.rewardAmount),
+                                        r.checkinDate,
+                                        r.checkedIn ? "1" : "0"
+                                });
+                                toast("已签到，连登 " + r.continuousDays + " 天，额度 " + r.rewardAmount);
+                            } else {
+                                toast("签到失败: " + r.msg);
+                            }
+                            renderDoubaoAccounts();
+                        }
+                    });
+                } catch (final Exception e) {
+                    runOnUiThread(new Runnable() {
+                        @Override public void run() { toast("签到异常: " + e.getMessage()); }
+                    });
+                }
+            }
+        }, "doubao-sign-one").start();
+    }
+
+    /** 一键签到所有豆包账号。 */
+    private void doubaoSignAll() {
+        org.json.JSONArray arr = cfg.doubaoAccounts();
+        if (arr.length() == 0) { toast("还没有豆包账号，请先添加"); return; }
+        toast("正在签到所有豆包账号…");
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    // 用 Module.run() 跑，结果写缓存
+                    org.json.JSONArray accounts = cfg.doubaoAccounts();
+                    for (int i = 0; i < accounts.length(); i++) {
+                        org.json.JSONObject o = accounts.optJSONObject(i);
+                        if (o == null) continue;
+                        String cookie = o.optString("cookie", "");
+                        if (!com.fz.autotask.modules.doubao.DoubaoClient.isValidCookie(cookie)) continue;
+                        try {
+                            com.fz.autotask.modules.doubao.DoubaoClient.Result r =
+                                    com.fz.autotask.modules.doubao.DoubaoClient.checkin(cookie);
+                            if (r.code == 0) {
+                                doubaoStatCache.put(String.valueOf(i), new String[]{
+                                        String.valueOf(r.continuousDays),
+                                        String.valueOf(r.rewardAmount),
+                                        r.checkinDate,
+                                        r.checkedIn ? "1" : "0"
+                                });
+                            }
+                        } catch (Exception ignored) {}
+                    }
+                    // 用 Module.run() 拿汇总文案
+                    final String result = new com.fz.autotask.modules.doubao.DoubaoModule().run(cfg);
+                    runOnUiThread(new Runnable() {
+                        @Override public void run() {
+                            toast(result);
                             renderDoubaoAccounts();
                         }
                     });
@@ -815,7 +1066,7 @@ public class MainActivity extends Activity {
                     });
                 }
             }
-        }, "doubao-sign").start();
+        }, "doubao-sign-all").start();
     }
 
     private void startDoubaoLogin() {
@@ -847,6 +1098,8 @@ public class MainActivity extends Activity {
                 arr.put(o);
                 cfg.saveDoubaoAccounts(arr);
                 toast("已添加 " + nick.trim());
+                // 添加后立即签到
+                doubaoSignOne(arr.length() - 1);
             } catch (Throwable ignored) {}
             if (!onHome) {
                 showDoubaoDetail();
