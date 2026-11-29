@@ -86,9 +86,23 @@ public class DoubaoLoginActivity extends Activity {
             return;
         }
 
-        // 尝试从页面抓昵称
+        // 从页面抓昵称：侧边栏底部用户名的精确特征是「叶子 div + class 含 text-ellipsis」
+        // 不能用宽泛的 [class*="name"] 之类选择器，会抓到导航文字（如「主对话」）
         webView.evaluateJavascript(
-                "(function(){try{var el=document.querySelector('[class*=\"nick\"],[class*=\"name\"],[class*=\"user\"]');return el?el.textContent.trim().slice(0,20):''}catch(e){return ''}})()",
+                "(function(){" +
+                "var bad=['豆包','新对话','主对话','工作台','资料库','项目','更多','免费体验','有什么我能帮你的吗','对话','工作','技能','快速','服务通知','最近'];" +
+                "var els=document.querySelectorAll('div');" +
+                "for(var i=0;i<els.length;i++){" +
+                "var el=els[i];" +
+                "var t=(el.textContent||'').trim();" +
+                "var c=(el.className||'').toString();" +
+                "if(el.children.length===0 && t && t.length<=12 && c.indexOf('text-ellipsis')>=0" +
+                "   && bad.indexOf(t)<0 && !/^[0-9]+$/.test(t)){" +
+                "return t;" +
+                "}" +
+                "}" +
+                "return '';" +
+                "})()",
                 new android.webkit.ValueCallback<String>() {
                     @Override
                     public void onReceiveValue(String value) {
