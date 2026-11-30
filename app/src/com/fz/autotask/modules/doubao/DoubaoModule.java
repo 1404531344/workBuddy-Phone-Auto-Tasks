@@ -57,7 +57,15 @@ public final class DoubaoModule implements Module {
             }
 
             try {
-                DoubaoClient.Result r = DoubaoClient.checkin(cookie);
+                // 优先走 WebView 页面通道（带 msToken/a_bogus 签名），失败再回退裸 HTTP
+                DoubaoClient.Result r = null;
+                try {
+                    r = DoubaoWebCheckin.checkin(cfg.context(), cookie, 25000L);
+                } catch (Throwable ignored) {
+                }
+                if (r == null) {
+                    r = DoubaoClient.checkin(cookie);
+                }
                 if (r.code == 0 && r.checkedIn) {
                     signed++;
                     appendDetail(details, name + " 连登" + r.continuousDays + "天");

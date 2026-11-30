@@ -31,9 +31,16 @@ public final class Config {
     public static final String K_SELFTEST_FIRED = "selftest_fired"; // 自检实际触发时间
 
     private final SharedPreferences sp;
+    private final Context ctx;
 
     public Config(Context ctx) {
+        this.ctx = ctx.getApplicationContext();
         this.sp = ctx.getApplicationContext().getSharedPreferences(SP, Context.MODE_PRIVATE);
+    }
+
+    /** 模块里需要建 WebView 时用（豆包签到走页面通道）。 */
+    public Context context() {
+        return ctx;
     }
 
     /** 下一次旅行到点时间（epoch 秒），0 = 不需要回访。 */

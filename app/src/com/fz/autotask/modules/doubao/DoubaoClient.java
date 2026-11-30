@@ -213,6 +213,11 @@ public final class DoubaoClient {
         return sb.toString();
     }
 
+    /** 供 WebView 通道复用同一套解析逻辑。 */
+    public static Result parse(String json) {
+        return parseResult(json);
+    }
+
     private static Result parseResult(String json) {
         Result r = new Result();
         r.raw = json;
@@ -220,6 +225,10 @@ public final class DoubaoClient {
             // 简单 JSON 解析（不依赖第三方库）
             r.code = extractInt(json, "code", -1);
             r.msg = extractString(json, "msg", "");
+            // 710010702 是服务端通用拒绝（风控/参数变更/活动未开），不是 Cookie 问题
+            if (r.code == 710010702) {
+                r.msg = "服务端拒绝(710010702)";
+            }
             if (r.code == 0) {
                 r.checkedIn = extractBool(json, "checked_in", false);
                 r.continuousDays = extractInt(json, "continuous_days", 0);
