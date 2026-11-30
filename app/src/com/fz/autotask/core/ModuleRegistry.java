@@ -13,7 +13,8 @@ public final class ModuleRegistry {
         MODULES.add(new com.fz.autotask.modules.workbuddy.WorkBuddyModule());
         MODULES.add(new com.fz.autotask.modules.workbuddy.TravelModule());
         MODULES.add(new com.fz.autotask.modules.workbuddy.ActivityModule());
-        MODULES.add(new com.fz.autotask.modules.workbuddy.GrowthModule());
+        // 成长计划（兑换/盲盒/抽奖/任务领奖）不是独立模块：它是 WorkBuddy 模块的子任务，
+        // 由 WorkBuddyModule 内部调用，注册到这里会让首页多出一张不该有的卡片。
         MODULES.add(new com.fz.autotask.modules.doubao.DoubaoModule());
         MODULES.add(new com.fz.autotask.modules.demo.DemoModule());
         // ↑↑↑ 接入新模块 = 在这里加一行 ↑↑↑

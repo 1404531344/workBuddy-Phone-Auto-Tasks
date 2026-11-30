@@ -116,27 +116,27 @@ public final class WorkBuddyGrowth {
                     s.makeupDates.add(md.optString(i, ""));
                 }
             }
-            JSONArray ts = st.optJSONArray("tiers");
-            if (ts != null) {
-                for (int i = 0; i < ts.length(); i++) {
-                    JSONObject o = ts.optJSONObject(i);
-                    if (o == null) {
-                        continue;
-                    }
-                    Tier t = new Tier();
-                    t.tier = o.optString("tier", "");
-                    t.days = o.optInt("days", 0);
-                    t.credit = o.optInt("credit", 0);
-                    t.energy = o.optInt("energy", 0);
-                    t.cards = o.optInt("cards", 0);
-                    t.chances = o.optInt("chances", 0);
-                    String key = "tier_" + t.days + "d_status";
-                    t.status = d.optJSONObject("redemption_status") == null
-                            ? "locked"
-                            : d.optJSONObject("redemption_status").optString(key, "locked");
-                    if (!t.tier.isEmpty()) {
-                        s.tiers.add(t);
-                    }
+        }
+        // 档位在 data.redemption_status.tiers，不在 data.streak 里（踩过一次空的坑）
+        JSONObject rs = d.optJSONObject("redemption_status");
+        if (rs != null) {
+            JSONArray ts = rs.optJSONArray("tiers");
+            for (int i = 0; ts != null && i < ts.length(); i++) {
+                JSONObject o = ts.optJSONObject(i);
+                if (o == null) {
+                    continue;
+                }
+                Tier t = new Tier();
+                t.tier = o.optString("tier", "");
+                t.days = o.optInt("days", 0);
+                t.credit = o.optInt("credit", 0);
+                t.energy = o.optInt("energy", 0);
+                t.cards = o.optInt("cards", 0);
+                t.chances = o.optInt("chances", 0);
+                String key = "tier_" + t.days + "d_status";
+                t.status = rs.optString(key, "locked");
+                if (!t.tier.isEmpty()) {
+                    s.tiers.add(t);
                 }
             }
         }
@@ -154,6 +154,23 @@ public final class WorkBuddyGrowth {
         JSONObject d = data(r, "兑换");
         return "兑换 " + tier + " +" + d.optInt("credit_granted", 0) + "积分 +"
                 + d.optInt("energy_granted", 0) + "能量 +" + d.optInt("chances_granted", 0) + "抽奖";
+    }
+
+    /**
+     * 有可换档位就换（只换 status=available 里天数最高的那档），没有返回 null。
+     * 挂在「活跃」子任务里跑：兑换门槛就是连登天数，和活跃同一本账。
+     */
+    public static String redeemIfAvailable(WorkBuddyAccount a) throws Exception {
+        Streak s = streak(a);
+        Tier best = null;
+        for (Tier t : s.tiers) {
+            if ("available".equals(t.status)) {
+                if (best == null || t.days > best.days) {
+                    best = t;
+                }
+            }
+        }
+        return best == null ? null : redeem(a, best.tier);
     }
 
     /** 补登：有 makeup_dates 且有补登卡时报一天。 */
@@ -253,7 +270,8 @@ public final class WorkBuddyGrowth {
     // ---------- 5. 一次跑完全部动作 ----------
 
     /**
-     * 按「补登 → 接任务/领任务 → 兑换 → 开盲盒 → 抽奖」的顺序跑一遍。
+     * 按「补登 → 接任务/领任务 → 开盲盒 → 抽奖」的顺序跑一遍。
+     * （兑换档位不在这里：门槛是连登天数，归 ActivityModule 跑。）
      * 每一步都先查前置条件，不满足就跳过；单步失败不影响后面的步骤。
      * 返回一行给通知用的摘要。
      */
@@ -298,23 +316,7 @@ public final class WorkBuddyGrowth {
             fail.add("任务 " + msg(e));
         }
 
-        // 5.3 兑换：只挑 status=available 的最高档
-        try {
-            Streak s = streak(a);
-            Tier best = null;
-            for (Tier t : s.tiers) {
-                if ("available".equals(t.status)) {
-                    if (best == null || t.days > best.days) {
-                        best = t;
-                    }
-                }
-            }
-            if (best != null) {
-                done.add(redeem(a, best.tier));
-            }
-        } catch (Throwable e) {
-            fail.add("兑换 " + msg(e));
-        }
+        // 5.3 兑换不在这里做：兑换门槛是连登天数，归「活跃」子任务（ActivityModule）
 
         // 5.4 盲盒：能量够才开
         try {

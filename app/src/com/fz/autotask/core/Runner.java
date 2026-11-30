@@ -61,8 +61,7 @@ public final class Runner {
                 continue;
             }
             // 旅行 / 活跃都是 WorkBuddy 模块的子任务，已在模块内部跑，不当独立模块再跑一遍
-            if ("workbuddy-travel".equals(m.id()) || "workbuddy-activity".equals(m.id())
-                    || "workbuddy-growth".equals(m.id())) {
+            if ("workbuddy-travel".equals(m.id()) || "workbuddy-activity".equals(m.id())) {
                 continue;
             }
             try {
@@ -101,7 +100,9 @@ public final class Runner {
         RunLog.append(ctx, head, lines);
 
         // 手动跑成功也登记这个时段，否则看门狗/打开 App 补跑会紧接着再跑一遍
-        if (failCount == 0 && cfg.autoOn()) {
+        // 一个模块都没真跑（okCount==0，比如只点了被跳过的子任务）时不能登记，
+        // 否则这一刻的 00:00/09:00 时段会被“空跑”吃掉，真正的签到就再也不跑了。
+        if (failCount == 0 && okCount > 0 && cfg.autoOn()) {
             cfg.setDoneSlot(SlotGuard.currentSlot(cfg.times(), System.currentTimeMillis()));
         }
 

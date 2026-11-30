@@ -57,6 +57,8 @@ public class MainActivity extends Activity {
     private final java.util.Map<String, String[]> travelCache = new java.util.concurrent.ConcurrentHashMap<>();
     /** uid -> {今日活跃分, 本月活跃天数}（火焰图标用；今日分只用于取数，界面不展示） */
     private final java.util.Map<String, int[]> actCache = new java.util.concurrent.ConcurrentHashMap<>();
+    /** uid -> {能量余额, 开一次消耗, 抽奖次数}（火焰右边那两颗角标用） */
+    private final java.util.Map<String, int[]> growthCache = new java.util.concurrent.ConcurrentHashMap<>();
     /** 正在跑的模块 id / 账号 uid：对应卡片上转圈，跑完清掉。 */
     private final java.util.Set<String> runningModules = new java.util.HashSet<>();
     private final java.util.Set<String> runningAccounts = new java.util.HashSet<>();
@@ -1862,6 +1864,61 @@ public class MainActivity extends Activity {
         });
         chips.addView(flame);
 
+        // 火焰右边：盲盒能量 / 抽奖次数。点一下或长按都弹明细（长按为主，点也兼容）
+        int[] gc = growthCache.get(uid);
+        boolean boxReady = gc != null && gc[1] > 0 && gc[0] >= gc[1];
+        // 一行放五个角标，字数越少越好认：🎁 能量/单价、🎰 次数，明细靠点按/长按
+        String boxLabel = (gc == null) ? "🎁 —" : ("🎁 " + gc[0] + "/" + gc[1]);
+        TextView boxPill = pill(boxLabel,
+                boxReady ? 0xFF1E9E58 : 0xFF8A8F98,
+                boxReady ? 0xFFE8F6EE : 0xFFF2F3F5);
+        boxPill.setSingleLine(true);
+        boxPill.setPadding(dp(8), dp(5), dp(8), dp(5));
+        LinearLayout.LayoutParams boxLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        boxLp.leftMargin = dp(6);
+        boxPill.setLayoutParams(boxLp);
+        boxPill.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showGrowthInfo(uid, label);
+            }
+        });
+        boxPill.setOnLongClickListener(new View.OnLongClickListener() {
+            @Override
+            public boolean onLongClick(View v) {
+                showGrowthInfo(uid, label);
+                return true;
+            }
+        });
+        chips.addView(boxPill);
+
+        boolean lotReady = gc != null && gc[2] > 0;
+        String lotLabel = (gc == null) ? "🎰 —" : ("🎰 " + gc[2]);
+        TextView lotPill = pill(lotLabel,
+                lotReady ? 0xFF1E9E58 : 0xFF8A8F98,
+                lotReady ? 0xFFE8F6EE : 0xFFF2F3F5);
+        lotPill.setSingleLine(true);
+        lotPill.setPadding(dp(8), dp(5), dp(8), dp(5));
+        LinearLayout.LayoutParams lotLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lotLp.leftMargin = dp(6);
+        lotPill.setLayoutParams(lotLp);
+        lotPill.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showGrowthInfo(uid, label);
+            }
+        });
+        lotPill.setOnLongClickListener(new View.OnLongClickListener() {
+            @Override
+            public boolean onLongClick(View v) {
+                showGrowthInfo(uid, label);
+                return true;
+            }
+        });
+        chips.addView(lotPill);
+
         card.addView(chips);
 
 
@@ -2263,7 +2320,19 @@ public class MainActivity extends Activity {
                             .append(java.util.Calendar.getInstance()
                                     .getActualMaximum(java.util.Calendar.DAY_OF_MONTH)).append(" 天\n");
                     b.append("连续活跃：").append(d.streak).append(" 天（昨天没活跃就会断）\n");
-                    b.append("补签卡：").append(d.makeupCards).append(" 张\n\n");
+                    b.append("补签卡：").append(d.makeupCards).append(" 张\n");
+                    if (!d.tiers.isEmpty()) {
+                        b.append("兑换档位：");
+                        for (int i = 0; i < d.tiers.size(); i++) {
+                            com.fz.autotask.modules.workbuddy.WorkBuddyGrowth.Tier t = d.tiers.get(i);
+                            if (i > 0) {
+                                b.append("，");
+                            }
+                            b.append(t.tier).append(' ').append(tierWord(t.status));
+                        }
+                        b.append("\n（档位到点会自动兑换，兑换发的抽奖次数下一轮自动抽）\n");
+                    }
+                    b.append("\n");
                     b.append("火焰 = 本月活跃天数 ÷ 当月天数，从月中开始慢慢往上填，满一个月全红。\n");
                     b.append("活跃地图随签到点亮：签到当天即计入活跃。");
                     txt = b.toString();
@@ -2283,6 +2352,110 @@ public class MainActivity extends Activity {
                 });
             }
         }).start();
+    }
+
+    /** 点 / 长按火焰右边的盲盒、抽奖角标：查一次能量、次数和兑换档位。 */
+    private void showGrowthInfo(final String uid, String label) {
+        final com.fz.autotask.modules.workbuddy.WorkBuddyAccount a = findAccount(uid);
+        if (a == null) {
+            toast("账号已不在列表里");
+            return;
+        }
+        final TextView body = new TextView(this);
+        body.setTextSize(13);
+        body.setPadding(dp(18), dp(14), dp(18), dp(4));
+        body.setText("查询中…");
+        final android.app.AlertDialog dlg = new android.app.AlertDialog.Builder(this)
+                .setTitle("🎁 盲盒 / 🎰 抽奖 · " + ((label == null || label.isEmpty()) ? uid : label))
+                .setView(body)
+                .setPositiveButton("关闭", null)
+                .setNegativeButton("刷新", null)
+                .create();
+        dlg.show();
+        dlg.getButton(android.app.AlertDialog.BUTTON_NEGATIVE).setOnClickListener(
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        body.setText("查询中…");
+                        fetchGrowthInto(body, uid, a);
+                    }
+                });
+        fetchGrowthInto(body, uid, a);
+    }
+
+    /** 盲盒 / 抽奖 / 兑换档位的取数与渲染。 */
+    private void fetchGrowthInto(final TextView body, final String uid,
+                                 final com.fz.autotask.modules.workbuddy.WorkBuddyAccount a) {
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                String txt;
+                int energy = -1;
+                int cost = -1;
+                int chances = -1;
+                try {
+                    com.fz.autotask.modules.workbuddy.WorkBuddyGrowth.Quota q =
+                            com.fz.autotask.modules.workbuddy.WorkBuddyGrowth.quota(a);
+                    energy = q.balance;
+                    cost = q.costPerOpen;
+                    chances = com.fz.autotask.modules.workbuddy.WorkBuddyGrowth.chances(a);
+                    com.fz.autotask.modules.workbuddy.WorkBuddyGrowth.Streak st =
+                            com.fz.autotask.modules.workbuddy.WorkBuddyGrowth.streak(a);
+
+                    StringBuilder b = new StringBuilder();
+                    b.append("能量：").append(energy).append("（开一次 ")
+                            .append(cost).append("，最多 ")
+                            .append(Math.min(q.maxOpenCount, cost > 0 ? energy / cost : 0))
+                            .append(" 个）\n");
+                    b.append("抽奖次数：").append(chances).append("\n");
+                    b.append("连登：").append(st.days).append(" 天，补登卡 ")
+                            .append(st.makeupCardBalance).append(" 张\n\n");
+                    b.append("兑换档位（连登天数到点自动换，归「活跃」跑）：\n");
+                    for (com.fz.autotask.modules.workbuddy.WorkBuddyGrowth.Tier t : st.tiers) {
+                        b.append("  ").append(t.tier).append("（").append(t.days).append(" 天）：+")
+                                .append(t.credit).append(" 积分 +").append(t.energy).append(" 能量 +")
+                                .append(t.cards).append(" 补登卡 +").append(t.chances).append(" 抽奖 · ")
+                                .append(tierWord(t.status)).append("\n");
+                    }
+                    if (st.tiers.isEmpty()) {
+                        b.append("  （读不到档位）\n");
+                    }
+                    if (!st.makeupDates.isEmpty()) {
+                        b.append("\n可补登：").append(st.makeupDates).append("\n");
+                    }
+                    b.append("\n自动规则：能量 ≥ ").append(cost > 0 ? cost : 10)
+                            .append(" 就自动开盒（单轮最多 5 个）；有抽奖次数就自动抽（单轮最多 10 次）；")
+                            .append("档位变成 available 就自动兑换。全部在 " )
+                            .append(com.fz.autotask.core.AlarmScheduler.display(cfg.times()))
+                            .append(" 那几轮里跑。");
+                    txt = b.toString();
+                } catch (Throwable e) {
+                    txt = "查询失败：" + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
+                }
+                if (energy >= 0) {
+                    growthCache.put(uid, new int[]{energy, cost, chances});
+                }
+                final String out = txt;
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        body.setText(out);
+                        renderAccounts();
+                    }
+                });
+            }
+        }).start();
+    }
+
+    /** 档位状态翻成人话。 */
+    private static String tierWord(String status) {
+        if ("available".equals(status)) {
+            return "可兑换";
+        }
+        if ("claimed".equals(status)) {
+            return "已兑换";
+        }
+        return "天数不够";
     }
 
     private void fetchTravelInto(final TextView body, final String uid,
@@ -2778,6 +2951,14 @@ public class MainActivity extends Activity {
                         if (hm != null) {
                             actCache.put(a.uid, hm);
                         }
+                    } catch (Exception ignored) {
+                    }
+                    // 火焰右边的两颗角标：盲盒能量 / 抽奖次数（读不到就先留空）
+                    try {
+                        com.fz.autotask.modules.workbuddy.WorkBuddyGrowth.Quota q =
+                                com.fz.autotask.modules.workbuddy.WorkBuddyGrowth.quota(a);
+                        int ch = com.fz.autotask.modules.workbuddy.WorkBuddyGrowth.chances(a);
+                        growthCache.put(a.uid, new int[]{q.balance, q.costPerOpen, ch});
                     } catch (Exception ignored) {
                     }
                     try {

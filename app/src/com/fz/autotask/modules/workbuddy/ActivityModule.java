@@ -58,6 +58,7 @@ public final class ActivityModule implements Module {
         int sentTotal = 0;
         int monthTotal = 0;             // 各账号本月活跃天数之和（火焰按这个算）
         StringBuilder streaks = new StringBuilder();   // 各账号连登，逐个别相加
+        StringBuilder redeems = new StringBuilder();   // 兑换结果（自动兑换挂在这里）
         StringBuilder err = new StringBuilder();
         JSONArray updated = new JSONArray();
 
@@ -77,6 +78,22 @@ public final class ActivityModule implements Module {
                 }
                 streaks.append(r.streak);
             }
+            // 自动兑换：门槛就是连登天数，跟活跃同一本账，所以挂在这里做
+            try {
+                String rd = WorkBuddyGrowth.redeemIfAvailable(a);
+                if (rd != null && rd.length() > 0) {
+                    if (redeems.length() > 0) {
+                        redeems.append('；');
+                    }
+                    redeems.append(rd);
+                }
+            } catch (Throwable e) {
+                String m = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+                if (err.length() > 0) {
+                    err.append("；");
+                }
+                err.append(a.display()).append(" 兑换 ").append(m);
+            }
             if (!r.err.isEmpty()) {
                 if (err.length() > 0) {
                     err.append("；");
@@ -95,6 +112,9 @@ public final class ActivityModule implements Module {
         }
         if (streaks.length() > 0) {
             sb.append("，连登 ").append(streaks).append(" 天");
+        }
+        if (redeems.length() > 0) {
+            sb.append("，").append(redeems);
         }
         if (err.length() > 0) {
             sb.append("，失败：").append(err);
@@ -225,6 +245,11 @@ public final class ActivityModule implements Module {
         public int monthDays;
         public int streak;
         public int makeupCards;
+        /** 兑换档位（7d/14d/28d 的奖励与状态），火焰详情里展示「自动兑换」用。 */
+        public final java.util.List<WorkBuddyGrowth.Tier> tiers =
+                new java.util.ArrayList<WorkBuddyGrowth.Tier>();
+        /** 可以补登的日期（有补登卡时才会自动补一天）。 */
+        public final java.util.List<String> makeupDates = new java.util.ArrayList<String>();
         public boolean ok;
     }
 
@@ -258,6 +283,19 @@ public final class ActivityModule implements Module {
                     }
                     act.ok = true;
                 }
+            }
+        } catch (Exception ignored) {
+        }
+        // 兑换档位：同一个 streak 接口还带 redemption_status.tiers，顺手读回来
+        try {
+            WorkBuddyGrowth.Streak st = WorkBuddyGrowth.streak(a);
+            if (st != null) {
+                act.tiers.addAll(st.tiers);
+                act.makeupDates.addAll(st.makeupDates);
+                if (act.streak <= 0) {
+                    act.streak = st.days;
+                }
+                act.ok = true;
             }
         } catch (Exception ignored) {
         }
