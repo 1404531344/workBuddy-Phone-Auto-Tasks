@@ -44,6 +44,7 @@ public class MainActivity extends Activity {
     private TextView statusText;
     private TextView lastText;
     private TextView accountInfo;
+    private TextView wbOverview;
     private TextView loginStatus;
     private Button selAllBtn;
     private Button sortBtn;
@@ -158,6 +159,7 @@ public class MainActivity extends Activity {
     /** 首页：标题 + 时间 + 一键签到 + 模块卡片（对应手绘稿）。 */
     private void showHome() {
         ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(0xFFF5F7FB);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(dp(20), dp(14), dp(20), dp(20));
@@ -167,6 +169,8 @@ public class MainActivity extends Activity {
         TextView title = new TextView(this);
         title.setText("自动任务");
         title.setTextSize(22);
+        title.setTextColor(0xFF182230);
+        title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         head.addView(title, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
@@ -183,8 +187,10 @@ public class MainActivity extends Activity {
 
         TextView timeTop = new TextView(this);
         timeTop.setText("时间 " + AlarmScheduler.display(cfg.times()));
-        timeTop.setTextSize(14);
-        timeTop.setPadding(dp(8), dp(6), 0, dp(6));
+        timeTop.setTextSize(12);
+        timeTop.setTextColor(0xFF175CD3);
+        timeTop.setBackground(roundedBg(0xFFEAF2FF, 18));
+        timeTop.setPadding(dp(10), dp(7), dp(10), dp(7));
         timeTop.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -200,47 +206,13 @@ public class MainActivity extends Activity {
         sub.setText(cfg.autoOn()
                 ? ("每天 " + AlarmScheduler.display(cfg.times()) + " 各跑一遍，结束后只发一条通知")
                 : "已关闭自动运行：点右上角齿轮开启，也可以自己点「一键签到」");
-        sub.setTextSize(11);
+        sub.setTextSize(12);
+        sub.setTextColor(0xFF667085);
         sub.setPadding(0, dp(4), 0, dp(2));
         root.addView(sub);
 
-        // 上次运行：通知可能被系统折叠/静音，这里给一条本地可数的记录
-        TextView lastRun = new TextView(this);
-        String lr = com.fz.autotask.core.RunLog.last(this);
-        if (lr == null) {
-            lastRun.setText("还没运行过");
-        } else {
-            int bar = lr.indexOf(" | ");
-            String headPart = bar > 0 ? lr.substring(0, bar) : lr;
-            int cut = headPart.indexOf("  ");
-            if (cut > 0) {
-                headPart = headPart.substring(cut + 2);
-            }
-            String first = bar > 0 ? lr.substring(bar + 3) : "";
-            // 每个模块只留「均已签」这种主结论，后面的旅行/活跃明细剪掉，
-            // 否则模块一多这一行就爆炸（完整内容在通知和 run.log 里）
-            if (!first.isEmpty()) {
-                StringBuilder brief2 = new StringBuilder();
-                for (String seg : first.split(" \\| ")) {
-                    if (brief2.length() > 0) {
-                        brief2.append(" · ");
-                    }
-                    int sem = seg.indexOf('；');
-                    String main = sem > 0 ? seg.substring(0, sem) : seg;
-                    int paren = main.indexOf('（');
-                    if (paren > 0) {
-                        main = main.substring(0, paren).trim();
-                    }
-                    brief2.append(main);
-                }
-                first = brief2.toString();
-            }
-            lastRun.setText("上次运行 " + headPart + (first.length() > 0 ? "  ·  " + first : ""));
-        }
-        lastRun.setTextColor(0xFF7A818C);
-        lastRun.setTextSize(11);
-        lastRun.setPadding(0, dp(2), 0, dp(14));
-        root.addView(lastRun);
+        // 最近运行卡片：时间、结果状态和模块摘要分区展示，点击可查看完整明细。
+        root.addView(buildLastRunCard());
 
         // 漏跑检测：计划时间过了 10 分钟还没跑过 —— 基本就是被系统拦了
         long nextAt = cfg.nextRunAt();
@@ -286,29 +258,17 @@ public class MainActivity extends Activity {
         homeActions.setLayoutParams(halp);
 
         Button addModuleBtn = new Button(this);
-        addModuleBtn.setText("+ 添加模块");
-        addModuleBtn.setTextColor(0xFFFFFFFF);
-        addModuleBtn.setTextSize(14);
-        android.graphics.drawable.GradientDrawable bmg =
-                new android.graphics.drawable.GradientDrawable();
-        bmg.setColor(0xFF12B76A);
-        bmg.setCornerRadius(dp(10));
-        addModuleBtn.setBackground(bmg);
-        LinearLayout.LayoutParams bmlp = new LinearLayout.LayoutParams(0, dp(40), 1f);
+        addModuleBtn.setText("＋  添加模块");
+        styleButton(addModuleBtn, 0xFF067647, 0xFFECFDF3, true);
+        LinearLayout.LayoutParams bmlp = new LinearLayout.LayoutParams(0, dp(46), 1f);
         bmlp.rightMargin = dp(10);
         addModuleBtn.setLayoutParams(bmlp);
         homeActions.addView(addModuleBtn);
 
         Button signBtn = new Button(this);
-        signBtn.setText("✓ 一键签到");
-        signBtn.setTextColor(0xFFFFFFFF);
-        signBtn.setTextSize(14);
-        android.graphics.drawable.GradientDrawable sbg =
-                new android.graphics.drawable.GradientDrawable();
-        sbg.setColor(0xFF3B82F6);
-        sbg.setCornerRadius(dp(10));
-        signBtn.setBackground(sbg);
-        signBtn.setLayoutParams(new LinearLayout.LayoutParams(0, dp(40), 1f));
+        signBtn.setText("✓  一键签到");
+        styleButton(signBtn, 0xFFFFFFFF, 0xFF3977F6, false);
+        signBtn.setLayoutParams(new LinearLayout.LayoutParams(0, dp(46), 1f));
         homeActions.addView(signBtn);
 
         root.addView(homeActions);
@@ -357,27 +317,25 @@ public class MainActivity extends Activity {
             }
         });
 
-        // ---- 搜索 / 排序 / 全选 / 删除（与账号页同一套） ----
-        LinearLayout tools = new LinearLayout(this);
-        tools.setOrientation(LinearLayout.HORIZONTAL);
-        tools.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        tools.setPadding(0, 0, 0, dp(10));
-
+        // 模块搜索与批量操作：和账号页使用同一套圆角表单、列表工具栏。
         homeSearch = new EditText(this);
-        homeSearch.setHint("搜索模块名");
-        homeSearch.setTextSize(13);
+        homeSearch.setHint("搜索模块名称或功能");
+        homeSearch.setHintTextColor(0xFF98A2B3);
+        homeSearch.setTextSize(14);
+        homeSearch.setTextColor(0xFF182230);
         homeSearch.setSingleLine(true);
+        homeSearch.setPadding(dp(14), 0, dp(14), 0);
+        android.graphics.drawable.GradientDrawable homeSearchBg = roundedBg(0xFFFFFFFF, 12);
+        homeSearchBg.setStroke(dp(1), 0xFFE4E7EC);
+        homeSearch.setBackground(homeSearchBg);
+        LinearLayout.LayoutParams homeSearchParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(44));
+        homeSearchParams.bottomMargin = dp(10);
+        root.addView(homeSearch, homeSearchParams);
         homeSearch.addTextChangedListener(new android.text.TextWatcher() {
-            @Override
-            public void beforeTextChanged(CharSequence s, int a, int b, int c) {
-            }
-
-            @Override
-            public void onTextChanged(CharSequence s, int a, int b, int c) {
-            }
-
-            @Override
-            public void afterTextChanged(android.text.Editable s) {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void afterTextChanged(android.text.Editable s) {
                 if (!refreshingHome) {
                     refreshingHome = true;
                     String keep = s.toString();
@@ -390,35 +348,37 @@ public class MainActivity extends Activity {
                 }
             }
         });
-        tools.addView(homeSearch, new LinearLayout.LayoutParams(0, dp(36), 1f));
+
+        LinearLayout tools = new LinearLayout(this);
+        tools.setOrientation(LinearLayout.HORIZONTAL);
+        tools.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        tools.setPadding(0, dp(4), 0, dp(8));
+        TextView moduleTitle = textView("我的模块", 16, 0xFF344054);
+        moduleTitle.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        tools.addView(moduleTitle, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
         Button sortM = new Button(this);
         sortM.setText("名称排序 ▾");
         sortM.setTextSize(12);
-        sortM.setTextColor(0xFF4A4F57);
+        sortM.setTextColor(0xFF475467);
         sortM.setBackground(null);
         sortM.setMinWidth(0);
         sortM.setMinimumWidth(0);
-        sortM.setPadding(dp(8), dp(4), dp(8), dp(4));
         sortM.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                toast("模块暂时只有按名称排序");
-            }
+            @Override public void onClick(View v) { toast("模块已按名称排序"); }
         });
         tools.addView(sortM);
 
         homeSelAll = new Button(this);
         homeSelAll.setText("全选");
         homeSelAll.setTextSize(12);
-        homeSelAll.setTextColor(0xFF4A4F57);
+        homeSelAll.setTextColor(0xFF475467);
         homeSelAll.setBackground(null);
         homeSelAll.setMinWidth(0);
         homeSelAll.setMinimumWidth(0);
-        homeSelAll.setPadding(dp(8), dp(4), dp(8), dp(4));
         homeSelAll.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
+            @Override public void onClick(View v) {
                 java.util.List<String> ids = visibleModuleIds();
                 if (modSelected.containsAll(ids) && !ids.isEmpty()) {
                     modSelected.clear();
@@ -434,27 +394,21 @@ public class MainActivity extends Activity {
         tools.addView(homeSelAll);
 
         Button delM = new Button(this);
-        delM.setText("🗑");
-        delM.setTextSize(15);
-        delM.setTextColor(0xFF4A4F57);
+        delM.setText("删除");
+        delM.setTextSize(12);
+        delM.setTextColor(0xFFD92D20);
         delM.setBackground(null);
         delM.setMinWidth(0);
         delM.setMinimumWidth(0);
-        delM.setPadding(dp(10), dp(4), dp(6), dp(4));
         delM.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                if (modSelected.isEmpty()) {
-                    toast("先勾选要删除的模块");
-                    return;
-                }
+            @Override public void onClick(View v) {
+                if (modSelected.isEmpty()) { toast("先勾选要删除的模块"); return; }
                 final int n = modSelected.size();
                 new android.app.AlertDialog.Builder(MainActivity.this)
                         .setTitle("从首页删除 " + n + " 个模块？")
-                        .setMessage("只是不在首页显示，数据不会删；之后可以用「+ 添加模块」加回来。")
+                        .setMessage("只是不在首页显示，账号与数据不会删除；之后可通过「添加模块」恢复。")
                         .setPositiveButton("删除", new android.content.DialogInterface.OnClickListener() {
-                            @Override
-                            public void onClick(android.content.DialogInterface d, int w) {
+                            @Override public void onClick(android.content.DialogInterface d, int w) {
                                 java.util.Set<String> hid = cfg.hiddenModules();
                                 hid.addAll(modSelected);
                                 cfg.setHiddenModules(hid);
@@ -462,7 +416,7 @@ public class MainActivity extends Activity {
                                 refreshingHome = true;
                                 showHome();
                                 refreshingHome = false;
-                                toast("已删除 " + n + " 个");
+                                toast("已删除 " + n + " 个模块");
                             }
                         })
                         .setNegativeButton("取消", null)
@@ -472,7 +426,6 @@ public class MainActivity extends Activity {
         tools.addView(delM);
         root.addView(tools);
 
-        section(root, "我的模块");
         String q = homeSearch.getText().toString().trim();
         java.util.Set<String> hidden = cfg.hiddenModules();
         java.util.List<String> shown = visibleModuleIds();
@@ -491,31 +444,11 @@ public class MainActivity extends Activity {
             if (!q.isEmpty() && !m.name().contains(q) && !m.description().contains(q)) {
                 continue;
             }
-            LinearLayout rowL = new LinearLayout(this);
-            rowL.setOrientation(LinearLayout.HORIZONTAL);
-            rowL.setGravity(android.view.Gravity.TOP);
-
-            android.widget.CheckBox cb = new android.widget.CheckBox(this);
-            cb.setChecked(modSelected.contains(m.id()));
-            cb.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
-                @Override
-                public void onCheckedChanged(android.widget.CompoundButton b, boolean checked) {
-                    if (checked) {
-                        modSelected.add(m.id());
-                    } else {
-                        modSelected.remove(m.id());
-                    }
-                }
-            });
-            rowL.addView(cb);
-
             View card = buildModuleCard(m);
-            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0,
-                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-            clp.bottomMargin = dp(10);
-            rowL.addView(card, clp);
-
-            root.addView(rowL);
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            clp.bottomMargin = dp(12);
+            root.addView(card, clp);
         }
         if (homeSelAll != null) {
             java.util.List<String> vis = visibleModuleIds();
@@ -526,6 +459,128 @@ public class MainActivity extends Activity {
         onHome = true;
         setTitle("自动任务");
         loadStats();
+    }
+
+    /** 上次运行摘要：成功/失败、时间和模块结果分区，点卡片看完整明细。 */
+    private View buildLastRunCard() {
+        final String raw = cfg.lastResult();
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(16), dp(14), dp(16), dp(12));
+        card.setBackground(roundedBg(0xFFFFFFFF, 16));
+        card.setElevation(dp(1));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        params.topMargin = dp(10);
+        params.bottomMargin = dp(16);
+        card.setLayoutParams(params);
+
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        TextView title = textView("上次运行", 15, 0xFF344054);
+        title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        header.addView(title, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        card.addView(header);
+
+        if (raw == null || raw.trim().isEmpty()) {
+            TextView empty = textView("暂无运行记录", 14, 0xFF667085);
+            empty.setPadding(0, dp(14), 0, dp(4));
+            card.addView(empty);
+            TextView hint = textView("完成首次运行后，这里会展示各模块结果", 11, 0xFF98A2B3);
+            hint.setPadding(0, dp(5), 0, dp(4));
+            card.addView(hint);
+            return card;
+        }
+
+        final String[] lines = raw.split("\\n");
+        String head = lines.length > 0 ? lines[0] : "";
+        java.util.regex.Matcher matcher = java.util.regex.Pattern.compile(
+                "^(\\d{2}-\\d{2}\\s+\\d{2}:\\d{2})\\s+(\\d+)\\s+成功(?:\\s+/\\s+(\\d+)\\s+失败)?")
+                .matcher(head);
+        int okCount = 0;
+        int failCount = 0;
+        String time = "";
+        if (matcher.find()) {
+            time = matcher.group(1);
+            try { okCount = Integer.parseInt(matcher.group(2)); } catch (Exception ignored) {}
+            try { failCount = matcher.group(3) == null ? 0 : Integer.parseInt(matcher.group(3)); }
+            catch (Exception ignored) {}
+        } else {
+            long at = cfg.lastAt();
+            if (at > 0) {
+                time = new java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.CHINA)
+                        .format(new java.util.Date(at));
+            }
+            for (int i = 1; i < lines.length; i++) {
+                if (lines[i].startsWith("✗")) failCount++;
+                else okCount++;
+            }
+        }
+        TextView status = textView(failCount > 0 ? failCount + " 个失败" : "全部完成", 11,
+                failCount > 0 ? 0xFFD92D20 : 0xFF067647);
+        status.setPadding(dp(9), dp(5), dp(9), dp(5));
+        status.setBackground(roundedBg(failCount > 0 ? 0xFFFEF3F2 : 0xFFECFDF3, 20));
+        header.addView(status);
+
+        TextView meta = textView(time + (okCount > 0 ? "  ·  " + okCount + " 个模块成功" : ""),
+                11, 0xFF98A2B3);
+        meta.setPadding(0, dp(9), 0, dp(7));
+        card.addView(meta);
+
+        int shown = Math.min(lines.length - 1, 3);
+        for (int i = 1; i <= shown; i++) {
+            boolean failed = lines[i].startsWith("✗");
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(android.view.Gravity.TOP);
+            row.setPadding(0, dp(5), 0, dp(5));
+            TextView dot = textView("●", 9, failed ? 0xFFF04438 : 0xFF12B76A);
+            dot.setPadding(0, dp(4), dp(9), 0);
+            row.addView(dot);
+            TextView result = textView(homeResultBrief(lines[i]), 13, 0xFF475467);
+            row.addView(result, new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            card.addView(row);
+        }
+        if (lines.length - 1 > shown) {
+            TextView more = textView("还有 " + (lines.length - 1 - shown) + " 个模块", 11, 0xFF98A2B3);
+            more.setPadding(dp(19), dp(3), 0, dp(3));
+            card.addView(more);
+        }
+
+        long next = cfg.nextRunAt();
+        if (cfg.autoOn() && next > System.currentTimeMillis()) {
+            TextView nextView = textView("下次计划  "
+                    + com.fz.autotask.core.AlarmScheduler.fmt(next), 11, 0xFF667085);
+            nextView.setPadding(0, dp(9), 0, dp(2));
+            card.addView(nextView);
+        }
+        TextView detail = textView("查看完整结果  ›", 12, 0xFF175CD3);
+        detail.setGravity(android.view.Gravity.END);
+        detail.setPadding(0, dp(9), 0, dp(2));
+        card.addView(detail);
+        card.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                new android.app.AlertDialog.Builder(MainActivity.this)
+                        .setTitle("最近运行详情")
+                        .setMessage(raw)
+                        .setPositiveButton("知道了", null)
+                        .show();
+            }
+        });
+        return card;
+    }
+
+    private String homeResultBrief(String line) {
+        String s = line == null ? "" : line.trim();
+        if (s.startsWith("✓") || s.startsWith("✗")) s = s.substring(1).trim();
+        int semi = s.indexOf('；');
+        if (semi > 0) s = s.substring(0, semi);
+        int paren = s.indexOf('（');
+        if (paren > 0) s = s.substring(0, paren).trim();
+        return s.length() > 68 ? s.substring(0, 68) + "…" : s;
     }
 
     @Override
@@ -595,7 +650,7 @@ public class MainActivity extends Activity {
 
     private void showDetail() {
         onHome = false;
-        setTitle("WorkBuddy 模块");
+        setTitle("WorkBuddy · 自动任务");
         setContentView(buildDetailView());
         renderAccounts();
         refreshAccountInfo();
@@ -607,8 +662,10 @@ public class MainActivity extends Activity {
     private EditText doubaoSearch;
     private LinearLayout doubaoBox;
     private Button doubaoSelAll;
+    private TextView doubaoOverview;
+    private TextView doubaoRefreshState;
     private final java.util.Set<String> doubaoSelected = new java.util.HashSet<>();
-    /** 豆包签到结果缓存：index -> {连登天数, 额度, 签到日期, 是否已签} */
+    /** 豆包签到结果缓存：index -> {连登天数, 当前可用额度, 签到日期, 是否已签, 本次奖励} */
     private final java.util.Map<String, String[]> doubaoStatCache =
             new java.util.concurrent.ConcurrentHashMap<>();
 
@@ -616,173 +673,172 @@ public class MainActivity extends Activity {
         onHome = false;
         setTitle("豆包 · 天天领额度");
         setContentView(buildDoubaoView());
+        refreshDoubaoAccountInfo();
     }
 
     private View buildDoubaoView() {
         ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setBackgroundColor(0xFFF5F7FB);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        int p = dp(16);
-        root.setPadding(p, dp(6), p, p);
+        root.setPadding(dp(16), dp(10), dp(16), dp(28));
 
-        // 返回按钮
-        Button back = new Button(this);
-        back.setText("‹ 返回");
-        back.setTextSize(14);
-        back.setTextColor(0xFF4A4F57);
-        back.setBackground(null);
-        back.setPadding(0, 0, 0, dp(2));
-        back.setMinWidth(0);
-        back.setMinimumWidth(0);
-        back.setGravity(android.view.Gravity.START | android.view.Gravity.CENTER_VERTICAL);
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        TextView back = textView("‹", 32, 0xFF667085);
+        back.setGravity(android.view.Gravity.CENTER);
         back.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { showHome(); }
         });
-        root.addView(back);
-
-        // 搜索栏 + 全选 + 删除（与 WorkBuddy 页同款布局）
-        LinearLayout tools = new LinearLayout(this);
-        tools.setOrientation(LinearLayout.HORIZONTAL);
-        tools.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        tools.setPadding(0, dp(6), 0, dp(6));
-
-        doubaoSearch = new EditText(this);
-        doubaoSearch.setSingleLine(true);
-        doubaoSearch.setHint("搜索账号名");
-        doubaoSearch.setTextSize(13);
-        tools.addView(doubaoSearch, new LinearLayout.LayoutParams(0,
+        header.addView(back, new LinearLayout.LayoutParams(dp(40), dp(48)));
+        LinearLayout heading = new LinearLayout(this);
+        heading.setOrientation(LinearLayout.VERTICAL);
+        TextView title = textView("账号管理", 21, 0xFF182230);
+        title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        heading.addView(title);
+        heading.addView(textView("扫码登录，每天自动领取额度", 12, 0xFF98A2B3));
+        header.addView(heading, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        root.addView(header);
 
-        doubaoSelAll = new Button(this);
-        doubaoSelAll.setText("全选");
-        doubaoSelAll.setTextSize(12);
-        doubaoSelAll.setTextColor(0xFF4A4F57);
-        doubaoSelAll.setBackground(null);
-        doubaoSelAll.setPadding(dp(8), dp(4), dp(8), dp(4));
-        doubaoSelAll.setMinWidth(0);
-        doubaoSelAll.setMinimumWidth(0);
-        tools.addView(doubaoSelAll);
+        LinearLayout overview = new LinearLayout(this);
+        overview.setOrientation(LinearLayout.VERTICAL);
+        overview.setPadding(dp(18), dp(16), dp(18), dp(14));
+        android.graphics.drawable.GradientDrawable overviewBg = new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                new int[]{0xFFE8F1FF, 0xFFF1EBFF});
+        overviewBg.setCornerRadius(dp(18));
+        overview.setBackground(overviewBg);
+        LinearLayout.LayoutParams overviewParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        overviewParams.topMargin = dp(14);
+        overviewParams.bottomMargin = dp(16);
+        overview.setLayoutParams(overviewParams);
+        TextView overviewTitle = textView("豆包 · 天天领额度", 13, 0xFF475467);
+        overviewTitle.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        overview.addView(overviewTitle);
+        doubaoOverview = textView("0 个账号", 24, 0xFF175CD3);
+        doubaoOverview.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        doubaoOverview.setPadding(0, dp(7), 0, dp(4));
+        overview.addView(doubaoOverview);
+        doubaoRefreshState = textView("正在同步账号信息…", 12, 0xFF667085);
+        overview.addView(doubaoRefreshState);
+        root.addView(overview);
 
-        Button delBtn = new Button(this);
-        delBtn.setText("🗑");
-        delBtn.setTextSize(15);
-        delBtn.setTextColor(0xFF4A4F57);
-        delBtn.setBackground(null);
-        delBtn.setPadding(dp(10), dp(4), dp(6), dp(4));
-        delBtn.setMinWidth(0);
-        delBtn.setMinimumWidth(0);
-        tools.addView(delBtn);
-        root.addView(tools);
-
-        // 一键签到 + 添加账号
         LinearLayout actions = new LinearLayout(this);
         actions.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams alpRow = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        alpRow.bottomMargin = dp(12);
-        actions.setLayoutParams(alpRow);
-
         Button signAll = new Button(this);
-        signAll.setText("✓ 一键签到");
-        signAll.setTextColor(0xFFFFFFFF);
-        signAll.setTextSize(14);
-        android.graphics.drawable.GradientDrawable gs = new android.graphics.drawable.GradientDrawable();
-        gs.setColor(0xFF3B82F6);
-        gs.setCornerRadius(dp(10));
-        signAll.setBackground(gs);
-        LinearLayout.LayoutParams alpSign = new LinearLayout.LayoutParams(dp(124), dp(40));
-        alpSign.rightMargin = dp(10);
-        signAll.setLayoutParams(alpSign);
+        signAll.setText("✓  一键签到");
+        styleButton(signAll, 0xFFFFFFFF, 0xFF3977F6, false);
+        LinearLayout.LayoutParams signParams = new LinearLayout.LayoutParams(0, dp(46), 1.15f);
+        signParams.rightMargin = dp(10);
+        actions.addView(signAll, signParams);
         signAll.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { doubaoSignAll(); }
         });
-        actions.addView(signAll);
-
         Button addBtn = new Button(this);
-        addBtn.setText("+ 添加账号");
-        addBtn.setTextColor(0xFFFFFFFF);
-        addBtn.setTextSize(14);
-        android.graphics.drawable.GradientDrawable gb = new android.graphics.drawable.GradientDrawable();
-        gb.setColor(0xFF12B76A);
-        gb.setCornerRadius(dp(10));
-        addBtn.setBackground(gb);
-        addBtn.setLayoutParams(new LinearLayout.LayoutParams(0, dp(40), 1f));
-        addBtn.setPadding(dp(16), 0, dp(16), 0);
+        addBtn.setText("＋  添加账号");
+        styleButton(addBtn, 0xFF175CD3, 0xFFFFFFFF, true);
+        actions.addView(addBtn, new LinearLayout.LayoutParams(0, dp(46), 1f));
         addBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { startDoubaoLogin(); }
         });
-        actions.addView(addBtn);
         root.addView(actions);
 
-        // 提示
-        TextView tip = new TextView(this);
-        tip.setText("签到接口幂等，每天自动签到。Cookie 约 30 天有效，过期后重新添加。");
-        tip.setTextSize(11);
-        tip.setTextColor(0xFF8A8F98);
-        tip.setPadding(0, dp(2), 0, dp(6));
-        root.addView(tip);
+        doubaoSearch = new EditText(this);
+        doubaoSearch.setSingleLine(true);
+        doubaoSearch.setHint("搜索账号昵称");
+        doubaoSearch.setHintTextColor(0xFF98A2B3);
+        doubaoSearch.setTextSize(14);
+        doubaoSearch.setTextColor(0xFF182230);
+        doubaoSearch.setPadding(dp(14), 0, dp(14), 0);
+        android.graphics.drawable.GradientDrawable searchBg = roundedBg(0xFFFFFFFF, 12);
+        searchBg.setStroke(dp(1), 0xFFE4E7EC);
+        doubaoSearch.setBackground(searchBg);
+        LinearLayout.LayoutParams searchParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(44));
+        searchParams.topMargin = dp(16);
+        root.addView(doubaoSearch, searchParams);
 
-        // 账号列表容器
+        LinearLayout listTools = new LinearLayout(this);
+        listTools.setOrientation(LinearLayout.HORIZONTAL);
+        listTools.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        listTools.setPadding(0, dp(14), 0, dp(8));
+        TextView listTitle = textView("账号列表", 15, 0xFF344054);
+        listTitle.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        listTools.addView(listTitle, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        doubaoSelAll = new Button(this);
+        doubaoSelAll.setText("全选");
+        doubaoSelAll.setTextSize(12);
+        doubaoSelAll.setTextColor(0xFF475467);
+        doubaoSelAll.setBackground(null);
+        doubaoSelAll.setMinWidth(0);
+        doubaoSelAll.setMinimumWidth(0);
+        listTools.addView(doubaoSelAll);
+        Button delBtn = new Button(this);
+        delBtn.setText("删除");
+        delBtn.setTextSize(12);
+        delBtn.setTextColor(0xFFD92D20);
+        delBtn.setBackground(null);
+        delBtn.setMinWidth(0);
+        delBtn.setMinimumWidth(0);
+        listTools.addView(delBtn);
+        root.addView(listTools);
+
         doubaoBox = new LinearLayout(this);
         doubaoBox.setOrientation(LinearLayout.VERTICAL);
         root.addView(doubaoBox);
+        TextView tip = textView("额度为实时查询结果 · Cookie 失效后请重新添加账号", 11, 0xFF98A2B3);
+        tip.setGravity(android.view.Gravity.CENTER);
+        tip.setPadding(0, dp(10), 0, 0);
+        root.addView(tip);
 
-        // 搜索监听
         doubaoSearch.addTextChangedListener(new android.text.TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int st, int c, int a) {}
             @Override public void onTextChanged(CharSequence s, int st, int b, int c) {}
-            @Override public void afterTextChanged(android.text.Editable s) {
-                renderDoubaoAccounts();
-            }
+            @Override public void afterTextChanged(android.text.Editable s) { renderDoubaoAccounts(); }
         });
-
-        // 全选
         doubaoSelAll.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 org.json.JSONArray arr = cfg.doubaoAccounts();
                 boolean all = arr.length() > 0;
                 for (int i = 0; i < arr.length(); i++) {
-                    org.json.JSONObject o = arr.optJSONObject(i);
-                    if (o == null) continue;
                     if (!doubaoSelected.contains(String.valueOf(i))) { all = false; break; }
                 }
                 doubaoSelected.clear();
                 if (!all) {
-                    for (int i = 0; i < arr.length(); i++) {
-                        doubaoSelected.add(String.valueOf(i));
-                    }
+                    for (int i = 0; i < arr.length(); i++) doubaoSelected.add(String.valueOf(i));
                 }
                 renderDoubaoAccounts();
             }
         });
-
-        // 删除
         delBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                if (doubaoSelected.isEmpty()) { toast("先勾选要删的账号"); return; }
+                if (doubaoSelected.isEmpty()) { toast("先勾选要删除的账号"); return; }
                 final int n = doubaoSelected.size();
                 new android.app.AlertDialog.Builder(MainActivity.this)
-                        .setMessage("删除选中的 " + n + " 个账号？")
+                        .setTitle("删除账号")
+                        .setMessage("确定删除选中的 " + n + " 个账号吗？此操作只移除本机登录信息。")
                         .setPositiveButton("删除", new android.content.DialogInterface.OnClickListener() {
                             @Override public void onClick(android.content.DialogInterface d, int w) {
                                 org.json.JSONArray arr = cfg.doubaoAccounts();
                                 org.json.JSONArray out = new org.json.JSONArray();
                                 for (int i = 0; i < arr.length(); i++) {
-                                    if (!doubaoSelected.contains(String.valueOf(i))) {
-                                        out.put(arr.optJSONObject(i));
-                                    }
+                                    if (!doubaoSelected.contains(String.valueOf(i))) out.put(arr.optJSONObject(i));
                                 }
                                 doubaoSelected.clear();
                                 cfg.saveDoubaoAccounts(out);
                                 renderDoubaoAccounts();
-                                toast("已删除 " + n + " 个");
+                                toast("已删除 " + n + " 个账号");
                             }
                         })
                         .setNegativeButton("取消", null)
                         .show();
             }
         });
-
         renderDoubaoAccounts();
         scroll.addView(root);
         return scroll;
@@ -793,6 +849,19 @@ public class MainActivity extends Activity {
         doubaoBox.removeAllViews();
         org.json.JSONArray arr = cfg.doubaoAccounts();
         String q = doubaoSearch == null ? "" : doubaoSearch.getText().toString().trim().toLowerCase();
+        if (doubaoOverview != null) {
+            int known = 0;
+            int signed = 0;
+            for (int i = 0; i < arr.length(); i++) {
+                String[] stat = doubaoStatCache.get(String.valueOf(i));
+                if (stat != null && stat.length > 3 && stat[3] != null && !stat[3].isEmpty()) {
+                    known++;
+                    if ("1".equals(stat[3])) signed++;
+                }
+            }
+            doubaoOverview.setText(arr.length() + " 个账号"
+                    + (known > 0 ? "  ·  " + signed + " 个今日已签" : ""));
+        }
 
         // 清理已删除账号的勾选
         java.util.Set<String> alive = new java.util.HashSet<>();
@@ -819,16 +888,16 @@ public class MainActivity extends Activity {
         doubaoSelAll.setText(all ? "取消全选" : "全选");
 
         if (shown == 0) {
-            TextView t = new TextView(this);
-            t.setText(arr.length() == 0 ? "（还没有账号，点「+ 添加账号」扫码登录）" : "（没有匹配的账号）");
-            t.setTextSize(12);
-            t.setTextColor(0xFF8A8F98);
-            t.setPadding(0, dp(8), 0, dp(8));
+            TextView t = textView(arr.length() == 0 ? "还没有账号\n点击上方「添加账号」扫码登录" : "没有匹配的账号",
+                    14, 0xFF98A2B3);
+            t.setGravity(android.view.Gravity.CENTER);
+            t.setPadding(dp(20), dp(36), dp(20), dp(36));
+            t.setBackground(roundedBg(0xFFFFFFFF, 16));
             doubaoBox.addView(t);
         }
     }
 
-    /** 豆包账号卡片：勾选框 + 头像 + 名字 + 徽章 + 统计行。 */
+    /** 豆包账号卡片：突出实时额度，签到状态、连续天数和操作分区展示。 */
     private View buildDoubaoCard(final int idx, final org.json.JSONObject o) {
         String name = o.optString("name", "豆包 " + (idx + 1));
         String cookie = o.optString("cookie", "");
@@ -839,124 +908,197 @@ public class MainActivity extends Activity {
 
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(12), dp(10), dp(12), dp(10));
-        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
-        bg.setColor(0xFFFFFFFF);
-        bg.setCornerRadius(dp(12));
-        bg.setStroke(dp(1), 0xFFE5E7EB);
+        card.setPadding(dp(14), dp(14), dp(14), dp(12));
+        android.graphics.drawable.GradientDrawable bg = roundedBg(0xFFFFFFFF, 16);
+        bg.setStroke(dp(1), doubaoSelected.contains(key) ? 0xFF84ADFF : 0xFFE9EDF3);
         card.setBackground(bg);
+        card.setElevation(dp(1));
         LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        cp.bottomMargin = dp(8);
+        cp.bottomMargin = dp(12);
         card.setLayoutParams(cp);
 
-        // 第一行：勾选框 + 头像 + 名字 + 徽章
         LinearLayout topRow = new LinearLayout(this);
         topRow.setOrientation(LinearLayout.HORIZONTAL);
         topRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
-
         android.widget.CheckBox cb = new android.widget.CheckBox(this);
         cb.setChecked(doubaoSelected.contains(key));
         cb.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
             @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean checked) {
                 if (checked) doubaoSelected.add(key); else doubaoSelected.remove(key);
+                renderDoubaoAccounts();
             }
         });
-        topRow.addView(cb);
+        topRow.addView(cb, new LinearLayout.LayoutParams(dp(36), dp(44)));
 
-        // 头像（首字圆形）
-        TextView avatar = new TextView(this);
-        avatar.setText(name.isEmpty() ? "豆" : name.substring(0, 1));
-        avatar.setTextSize(16);
-        avatar.setTextColor(0xFFFFFFFF);
+        TextView avatar = textView(name.isEmpty() ? "豆" : name.substring(0, 1), 18, 0xFFFFFFFF);
+        avatar.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         avatar.setGravity(android.view.Gravity.CENTER);
-        android.graphics.drawable.GradientDrawable ab = new android.graphics.drawable.GradientDrawable();
-        ab.setColor(0xFF3B82F6);
-        ab.setCornerRadius(dp(18));
+        android.graphics.drawable.GradientDrawable ab = roundedBg(avatarColor(name), 22);
         avatar.setBackground(ab);
-        LinearLayout.LayoutParams avp = new LinearLayout.LayoutParams(dp(36), dp(36));
-        avp.rightMargin = dp(10);
-        avatar.setLayoutParams(avp);
-        topRow.addView(avatar);
+        LinearLayout.LayoutParams avp = new LinearLayout.LayoutParams(dp(44), dp(44));
+        avp.rightMargin = dp(12);
+        topRow.addView(avatar, avp);
 
-        // 名字（可点击改名）
-        TextView nameView = new TextView(this);
-        nameView.setText(name);
-        nameView.setTextSize(15);
-        nameView.setTextColor(0xFF1A1D23);
-        nameView.setLayoutParams(new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        TextView nameView = textView(name, 16, 0xFF182230);
+        nameView.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        nameView.setSingleLine(true);
+        nameView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        nameView.setPadding(0, 0, dp(8), 0);
         nameView.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { doubaoRename(idx, o.optString("name", "")); }
         });
-        topRow.addView(nameView);
+        topRow.addView(nameView, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
-        // 徽章
-        TextView badge = new TextView(this);
         String badgeText;
         int badgeColor, badgeBg;
         if (!valid) {
-            badgeText = "Cookie 失效"; badgeColor = 0xFFDC2626; badgeBg = 0xFFFEF2F2;
-        } else if (stat != null && "1".equals(stat[3])) {
-            badgeText = "已签到"; badgeColor = 0xFF1E9E58; badgeBg = 0xFFE8F6EE;
-        } else if (stat != null && "0".equals(stat[3])) {
-            badgeText = "未签到"; badgeColor = 0xFFD97706; badgeBg = 0xFFFEF3C7;
+            badgeText = "Cookie 失效"; badgeColor = 0xFFD92D20; badgeBg = 0xFFFEF3F2;
+        } else if (stat != null && stat.length > 3 && "1".equals(stat[3])) {
+            badgeText = "今日已签"; badgeColor = 0xFF067647; badgeBg = 0xFFECFDF3;
+        } else if (stat != null && stat.length > 3 && "0".equals(stat[3])) {
+            badgeText = "待签到"; badgeColor = 0xFFB54708; badgeBg = 0xFFFFFAEB;
         } else {
-            badgeText = "已登录"; badgeColor = 0xFF1E9E58; badgeBg = 0xFFE8F6EE;
+            badgeText = "已登录"; badgeColor = 0xFF175CD3; badgeBg = 0xFFEFF4FF;
         }
-        badge.setText(badgeText);
-        badge.setTextSize(11);
-        badge.setTextColor(badgeColor);
-        badge.setPadding(dp(6), dp(2), dp(6), dp(2));
-        android.graphics.drawable.GradientDrawable bb = new android.graphics.drawable.GradientDrawable();
-        bb.setColor(badgeBg);
-        bb.setCornerRadius(dp(4));
-        badge.setBackground(bb);
+        TextView badge = textView(badgeText, 11, badgeColor);
+        badge.setGravity(android.view.Gravity.CENTER);
+        badge.setPadding(dp(9), dp(5), dp(9), dp(5));
+        badge.setBackground(roundedBg(badgeBg, 20));
         topRow.addView(badge);
         card.addView(topRow);
 
-        // 第二行：统计信息
-        if (stat != null) {
-            TextView statView = new TextView(this);
-            StringBuilder sb = new StringBuilder();
-            if (stat[0] != null && !stat[0].isEmpty()) sb.append("连登 ").append(stat[0]).append(" 天");
-            if (stat[1] != null && !stat[1].isEmpty()) sb.append("　额度 ").append(stat[1]);
-            if (stat[2] != null && !stat[2].isEmpty()) sb.append("　").append(stat[2]);
-            statView.setText(sb.toString());
-            statView.setTextSize(12);
-            statView.setTextColor(0xFF4A4F57);
-            statView.setPadding(dp(46), dp(4), 0, 0);
-            card.addView(statView);
+        LinearLayout metrics = new LinearLayout(this);
+        metrics.setOrientation(LinearLayout.HORIZONTAL);
+        metrics.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        metrics.setPadding(dp(14), dp(12), dp(14), dp(12));
+        metrics.setBackground(roundedBg(0xFFF7F9FC, 12));
+        LinearLayout.LayoutParams metricParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        metricParams.topMargin = dp(14);
+        card.addView(metrics, metricParams);
+
+        LinearLayout creditBox = new LinearLayout(this);
+        creditBox.setOrientation(LinearLayout.VERTICAL);
+        creditBox.addView(textView("可用额度", 11, 0xFF667085));
+        String credit = stat == null || stat.length < 2 || stat[1] == null || stat[1].isEmpty()
+                ? "—" : formatAmount(stat[1]);
+        TextView creditValue = textView(credit, 25, valid ? 0xFF175CD3 : 0xFF98A2B3);
+        creditValue.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        creditValue.setPadding(0, dp(3), 0, 0);
+        creditBox.addView(creditValue);
+        metrics.addView(creditBox, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        LinearLayout streakBox = new LinearLayout(this);
+        streakBox.setOrientation(LinearLayout.VERTICAL);
+        streakBox.setGravity(android.view.Gravity.END);
+        streakBox.addView(textView("连续签到", 11, 0xFF667085));
+        String days = stat == null || stat.length < 1 || stat[0] == null || stat[0].isEmpty()
+                || "0".equals(stat[0]) ? "—" : stat[0] + " 天";
+        TextView streakValue = textView(days, 18, 0xFF344054);
+        streakValue.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        streakValue.setGravity(android.view.Gravity.END);
+        streakValue.setPadding(0, dp(6), 0, 0);
+        streakBox.addView(streakValue);
+        metrics.addView(streakBox);
+
+        if (stat != null && stat.length > 4 && stat[4] != null
+                && !stat[4].isEmpty() && !"0".equals(stat[4])) {
+            TextView reward = textView("本次签到  +" + stat[4] + " 额度", 11, 0xFF067647);
+            reward.setPadding(dp(10), dp(5), dp(10), dp(5));
+            reward.setBackground(roundedBg(0xFFECFDF3, 8));
+            LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            rp.topMargin = dp(10);
+            card.addView(reward, rp);
         }
 
-        // 第三行：Cookie 保存时间
+        LinearLayout bottom = new LinearLayout(this);
+        bottom.setOrientation(LinearLayout.HORIZONTAL);
+        bottom.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        bottom.setPadding(dp(2), dp(10), 0, 0);
+        String time = "登录时间未记录";
         if (savedAt > 0) {
-            TextView timeView = new TextView(this);
             java.text.SimpleDateFormat sdf = new java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.CHINA);
-            timeView.setText("登录时间 " + sdf.format(new java.util.Date(savedAt)));
-            timeView.setTextSize(11);
-            timeView.setTextColor(0xFF8A8F98);
-            timeView.setPadding(dp(46), dp(2), 0, 0);
-            card.addView(timeView);
+            time = "登录于 " + sdf.format(new java.util.Date(savedAt));
         }
-
-        // 签到按钮（单个账号签到）
-        LinearLayout btnRow = new LinearLayout(this);
-        btnRow.setOrientation(LinearLayout.HORIZONTAL);
-        btnRow.setPadding(dp(46), dp(8), 0, 0);
-
+        bottom.addView(textView(time, 11, 0xFF98A2B3), new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         Button signOne = new Button(this);
         signOne.setText("签到");
         signOne.setTextSize(12);
-        signOne.setTextColor(0xFF3B82F6);
-        signOne.setBackground(null);
+        signOne.setTextColor(valid ? 0xFF175CD3 : 0xFF98A2B3);
+        signOne.setBackground(roundedBg(valid ? 0xFFEFF4FF : 0xFFF2F4F7, 10));
+        signOne.setEnabled(valid);
+        signOne.setMinWidth(0);
+        signOne.setMinimumWidth(0);
         signOne.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { doubaoSignOne(idx); }
         });
-        btnRow.addView(signOne);
-        card.addView(btnRow);
-
+        bottom.addView(signOne, new LinearLayout.LayoutParams(dp(78), dp(38)));
+        card.addView(bottom);
         return card;
+    }
+
+    /** 打开豆包页即刷新真实昵称和可用额度；昵称失败时保留原值，额度失败时保留旧值。 */
+    private void refreshDoubaoAccountInfo() {
+        final org.json.JSONArray accounts = cfg.doubaoAccounts();
+        if (accounts.length() == 0) {
+            if (doubaoRefreshState != null) doubaoRefreshState.setText("添加账号后即可自动签到");
+            return;
+        }
+        new Thread(new Runnable() {
+            @Override public void run() {
+                boolean namesChanged = false;
+                int updated = 0;
+                int failed = 0;
+                for (int i = 0; i < accounts.length(); i++) {
+                    org.json.JSONObject o = accounts.optJSONObject(i);
+                    if (o == null) continue;
+                    String cookie = o.optString("cookie", "");
+                    if (!com.fz.autotask.modules.doubao.DoubaoClient.isValidCookie(cookie)) {
+                        failed++;
+                        continue;
+                    }
+                    String nickname = com.fz.autotask.modules.doubao.DoubaoClient.fetchNickname(cookie);
+                    if (!nickname.isEmpty() && !o.optBoolean("name_customized", false)
+                            && !nickname.equals(o.optString("name", ""))) {
+                        try { o.put("name", nickname); } catch (Exception ignored) {}
+                        namesChanged = true;
+                    }
+                    long credit = com.fz.autotask.modules.doubao.DoubaoClient.availableCredit(cookie);
+                    if (credit >= 0) {
+                        updated++;
+                        String key = String.valueOf(i);
+                        String[] old = doubaoStatCache.get(key);
+                        String[] next = new String[]{"", "", "", "", ""};
+                        if (old != null) System.arraycopy(old, 0, next, 0, Math.min(old.length, next.length));
+                        next[1] = String.valueOf(credit);
+                        doubaoStatCache.put(key, next);
+                    } else {
+                        failed++;
+                    }
+                }
+                final boolean changed = namesChanged;
+                final int updateCount = updated;
+                final int failCount = failed;
+                runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        if (changed) cfg.saveDoubaoAccounts(accounts);
+                        if (!onHome && doubaoBox != null && doubaoBox.isShown()) {
+                            renderDoubaoAccounts();
+                            String now = new java.text.SimpleDateFormat("HH:mm", java.util.Locale.CHINA)
+                                    .format(new java.util.Date());
+                            doubaoRefreshState.setText(failCount == 0
+                                    ? "昵称与额度已更新 · " + now
+                                    : "已更新 " + updateCount + " 个账号，其余可点签到重试");
+                        }
+                    }
+                });
+            }
+        }, "doubao-account-info").start();
     }
 
     /** 改豆包账号显示名。 */
@@ -974,7 +1116,10 @@ public class MainActivity extends Activity {
                         org.json.JSONArray arr = cfg.doubaoAccounts();
                         org.json.JSONObject o = arr.optJSONObject(idx);
                         if (o != null) {
-                            try { o.put("name", newName); } catch (Exception ignored) {}
+                            try {
+                                o.put("name", newName);
+                                o.put("name_customized", true);
+                            } catch (Exception ignored) {}
                             cfg.saveDoubaoAccounts(arr);
                             renderDoubaoAccounts();
                         }
@@ -992,6 +1137,7 @@ public class MainActivity extends Activity {
         String cookie = o.optString("cookie", "");
         String name = o.optString("name", "豆包 " + (idx + 1));
         toast("正在签到 " + name + "…");
+        if (doubaoRefreshState != null) doubaoRefreshState.setText("正在签到并刷新可用额度…");
         final String fCookie = cookie;
         final String fKey = String.valueOf(idx);
         new Thread(new Runnable() {
@@ -999,20 +1145,32 @@ public class MainActivity extends Activity {
                 try {
                     final com.fz.autotask.modules.doubao.DoubaoClient.Result r =
                             com.fz.autotask.modules.doubao.DoubaoClient.checkin(fCookie);
+                    final long credit = com.fz.autotask.modules.doubao.DoubaoClient.availableCredit(fCookie);
                     runOnUiThread(new Runnable() {
                         @Override public void run() {
                             if (r.code == 0) {
+                                String[] old = doubaoStatCache.get(fKey);
+                                String creditText = credit >= 0 ? String.valueOf(credit)
+                                        : old != null && old.length > 1 ? old[1] : "";
                                 doubaoStatCache.put(fKey, new String[]{
                                         String.valueOf(r.continuousDays),
-                                        String.valueOf(r.rewardAmount),
+                                        creditText,
                                         r.checkinDate,
-                                        r.checkedIn ? "1" : "0"
+                                        r.checkedIn ? "1" : "0",
+                                        String.valueOf(r.rewardAmount)
                                 });
-                                toast("已签到，连登 " + r.continuousDays + " 天，额度 " + r.rewardAmount);
+                                toast(credit >= 0
+                                        ? "已签到，连登 " + r.continuousDays + " 天，可用额度 " + credit
+                                        : "已签到，连登 " + r.continuousDays + " 天，本次奖励 " + r.rewardAmount);
                             } else {
                                 toast("签到失败: " + r.msg);
                             }
                             renderDoubaoAccounts();
+                            if (doubaoRefreshState != null) {
+                                doubaoRefreshState.setText((r.code == 0 ? "签到完成，额度已刷新" : "签到未完成 · " + r.msg)
+                                        + " · " + new java.text.SimpleDateFormat("HH:mm", java.util.Locale.CHINA)
+                                        .format(new java.util.Date()));
+                            }
                         }
                     });
                 } catch (final Exception e) {
@@ -1029,6 +1187,7 @@ public class MainActivity extends Activity {
         org.json.JSONArray arr = cfg.doubaoAccounts();
         if (arr.length() == 0) { toast("还没有豆包账号，请先添加"); return; }
         toast("正在签到所有豆包账号…");
+        if (doubaoRefreshState != null) doubaoRefreshState.setText("正在批量签到，请稍候…");
         new Thread(new Runnable() {
             @Override public void run() {
                 try {
@@ -1043,11 +1202,16 @@ public class MainActivity extends Activity {
                             com.fz.autotask.modules.doubao.DoubaoClient.Result r =
                                     com.fz.autotask.modules.doubao.DoubaoClient.checkin(cookie);
                             if (r.code == 0) {
+                                long credit = com.fz.autotask.modules.doubao.DoubaoClient.availableCredit(cookie);
+                                String[] old = doubaoStatCache.get(String.valueOf(i));
+                                String creditText = credit >= 0 ? String.valueOf(credit)
+                                        : old != null && old.length > 1 ? old[1] : "";
                                 doubaoStatCache.put(String.valueOf(i), new String[]{
                                         String.valueOf(r.continuousDays),
-                                        String.valueOf(r.rewardAmount),
+                                        creditText,
                                         r.checkinDate,
-                                        r.checkedIn ? "1" : "0"
+                                        r.checkedIn ? "1" : "0",
+                                        String.valueOf(r.rewardAmount)
                                 });
                             }
                         } catch (Exception ignored) {}
@@ -1058,6 +1222,10 @@ public class MainActivity extends Activity {
                         @Override public void run() {
                             toast(result);
                             renderDoubaoAccounts();
+                            if (doubaoRefreshState != null) {
+                                doubaoRefreshState.setText("批量签到完成 · " + new java.text.SimpleDateFormat(
+                                        "HH:mm", java.util.Locale.CHINA).format(new java.util.Date()));
+                            }
                         }
                     });
                 } catch (final Exception e) {
@@ -1107,130 +1275,132 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** WorkBuddy 模块页：只有头部（搜索 / 全选 / 删除 / 添加账号）+ 账号卡片。 */
+    /** WorkBuddy 模块页：概览、批量操作、搜索和账号卡片。 */
     private View buildDetailView() {
         ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setBackgroundColor(0xFFF5F7FB);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        int p = dp(16);
-        root.setPadding(p, dp(6), p, p);
+        root.setPadding(dp(16), dp(10), dp(16), dp(28));
 
-        Button back = new Button(this);
-        back.setText("‹ 返回");
-        back.setTextSize(14);
-        back.setTextColor(0xFF4A4F57);
-        back.setBackground(null);
-        back.setPadding(0, 0, 0, dp(2));
-        back.setMinWidth(0);
-        back.setMinimumWidth(0);
-        back.setGravity(android.view.Gravity.START | android.view.Gravity.CENTER_VERTICAL);
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        TextView back = textView("‹", 32, 0xFF667085);
+        back.setGravity(android.view.Gravity.CENTER);
         back.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                showHome();
-            }
+            @Override public void onClick(View v) { showHome(); }
         });
-        root.addView(back);
+        header.addView(back, new LinearLayout.LayoutParams(dp(40), dp(48)));
+        LinearLayout heading = new LinearLayout(this);
+        heading.setOrientation(LinearLayout.VERTICAL);
+        TextView title = textView("WorkBuddy 账号", 21, 0xFF182230);
+        title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        heading.addView(title);
+        heading.addView(textView("签到、旅行与活跃任务集中管理", 12, 0xFF98A2B3));
+        header.addView(heading, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        root.addView(header);
+
+        LinearLayout overview = new LinearLayout(this);
+        overview.setOrientation(LinearLayout.VERTICAL);
+        overview.setPadding(dp(18), dp(16), dp(18), dp(14));
+        android.graphics.drawable.GradientDrawable overviewBg = new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                new int[]{0xFFE7F8F0, 0xFFEAF2FF});
+        overviewBg.setCornerRadius(dp(18));
+        overview.setBackground(overviewBg);
+        LinearLayout.LayoutParams overviewParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        overviewParams.topMargin = dp(14);
+        overviewParams.bottomMargin = dp(16);
+        overview.setLayoutParams(overviewParams);
+        TextView overviewTitle = textView("自动化工作台", 13, 0xFF475467);
+        overviewTitle.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        overview.addView(overviewTitle);
+        wbOverview = textView("0 个账号", 24, 0xFF067647);
+        wbOverview.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        wbOverview.setPadding(0, dp(7), 0, dp(5));
+        overview.addView(wbOverview);
+        accountInfo = textView("正在读取账号状态…", 12, 0xFF667085);
+        overview.addView(accountInfo);
+        root.addView(overview);
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        Button signAll = new Button(this);
+        signAll.setText("✓  一键签到");
+        styleButton(signAll, 0xFFFFFFFF, 0xFF3977F6, false);
+        LinearLayout.LayoutParams signParams = new LinearLayout.LayoutParams(0, dp(46), 1.15f);
+        signParams.rightMargin = dp(10);
+        actions.addView(signAll, signParams);
+        Button addTop = new Button(this);
+        addTop.setText("＋  添加账号");
+        styleButton(addTop, 0xFF175CD3, 0xFFFFFFFF, true);
+        actions.addView(addTop, new LinearLayout.LayoutParams(0, dp(46), 1f));
+        root.addView(actions);
+
+        searchEdit = new EditText(this);
+        searchEdit.setSingleLine(true);
+        searchEdit.setHint("搜索昵称、UID 或备注");
+        searchEdit.setHintTextColor(0xFF98A2B3);
+        searchEdit.setTextSize(14);
+        searchEdit.setTextColor(0xFF182230);
+        searchEdit.setPadding(dp(14), 0, dp(14), 0);
+        android.graphics.drawable.GradientDrawable searchBg = roundedBg(0xFFFFFFFF, 12);
+        searchBg.setStroke(dp(1), 0xFFE4E7EC);
+        searchEdit.setBackground(searchBg);
+        LinearLayout.LayoutParams searchParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(44));
+        searchParams.topMargin = dp(16);
+        root.addView(searchEdit, searchParams);
 
         LinearLayout tools = new LinearLayout(this);
         tools.setOrientation(LinearLayout.HORIZONTAL);
         tools.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        tools.setPadding(0, dp(6), 0, dp(6));
-
-        searchEdit = new EditText(this);
-        searchEdit.setSingleLine(true);
-        searchEdit.setHint("搜索账号名、UID、备注");
-        searchEdit.setTextSize(13);
-        tools.addView(searchEdit, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-
+        tools.setPadding(0, dp(14), 0, dp(8));
+        TextView listTitle = textView("账号列表", 15, 0xFF344054);
+        listTitle.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        tools.addView(listTitle, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         sortBtn = new Button(this);
         sortBtn.setText("积分排序 ▾");
         sortBtn.setTextSize(12);
-        sortBtn.setTextColor(0xFF4A4F57);
+        sortBtn.setTextColor(0xFF475467);
         sortBtn.setBackground(null);
-        sortBtn.setPadding(dp(6), dp(4), dp(6), dp(4));
         sortBtn.setMinWidth(0);
         sortBtn.setMinimumWidth(0);
         sortBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
+            @Override public void onClick(View v) {
                 new android.app.AlertDialog.Builder(MainActivity.this)
-                        .setTitle("排序")
-                        .setItems(new String[]{"积分排序（高 → 低）"}, new android.content.DialogInterface.OnClickListener() {
-                            @Override
-                            public void onClick(android.content.DialogInterface d, int which) {
+                        .setTitle("账号排序")
+                        .setItems(new String[]{"积分从高到低"}, new android.content.DialogInterface.OnClickListener() {
+                            @Override public void onClick(android.content.DialogInterface d, int which) {
                                 sortByCredit = true;
                                 renderAccounts();
                             }
-                        })
-                        .show();
+                        }).show();
             }
         });
         tools.addView(sortBtn);
-
         selAllBtn = new Button(this);
         selAllBtn.setText("全选");
         selAllBtn.setTextSize(12);
-        selAllBtn.setTextColor(0xFF4A4F57);
+        selAllBtn.setTextColor(0xFF475467);
         selAllBtn.setBackground(null);
-        selAllBtn.setPadding(dp(8), dp(4), dp(8), dp(4));
         selAllBtn.setMinWidth(0);
         selAllBtn.setMinimumWidth(0);
         tools.addView(selAllBtn);
-
         Button delBtn = new Button(this);
-        delBtn.setText("🗑");
-        delBtn.setTextSize(15);
-        delBtn.setTextColor(0xFF4A4F57);
+        delBtn.setText("删除");
+        delBtn.setTextSize(12);
+        delBtn.setTextColor(0xFFD92D20);
         delBtn.setBackground(null);
-        delBtn.setPadding(dp(10), dp(4), dp(6), dp(4));
         delBtn.setMinWidth(0);
         delBtn.setMinimumWidth(0);
         tools.addView(delBtn);
         root.addView(tools);
-
-        // 一行两个按钮：一键签到 + 添加账号
-        LinearLayout actions = new LinearLayout(this);
-        actions.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams alpRow = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        alpRow.bottomMargin = dp(12);
-        actions.setLayoutParams(alpRow);
-
-        Button signAll = new Button(this);
-        signAll.setText("✓ 一键签到");
-        signAll.setTextColor(0xFFFFFFFF);
-        signAll.setTextSize(14);
-        android.graphics.drawable.GradientDrawable gs =
-                new android.graphics.drawable.GradientDrawable();
-        gs.setColor(0xFF3B82F6);
-        gs.setCornerRadius(dp(10));
-        signAll.setBackground(gs);
-        LinearLayout.LayoutParams alpSign = new LinearLayout.LayoutParams(dp(124), dp(40));
-        alpSign.rightMargin = dp(10);
-        signAll.setLayoutParams(alpSign);
-        actions.addView(signAll);
-
-        Button addTop = new Button(this);
-        addTop.setText("+ 添加账号");
-        addTop.setTextColor(0xFFFFFFFF);
-        addTop.setTextSize(14);
-        android.graphics.drawable.GradientDrawable gb =
-                new android.graphics.drawable.GradientDrawable();
-        gb.setColor(0xFF12B76A);
-        gb.setCornerRadius(dp(10));
-        addTop.setBackground(gb);
-        LinearLayout.LayoutParams alp2 = new LinearLayout.LayoutParams(0, dp(40), 1f);
-        addTop.setLayoutParams(alp2);
-        addTop.setPadding(dp(16), 0, dp(16), 0);
-        actions.addView(addTop);
-
-        root.addView(actions);
-        accountInfo = new TextView(this);
-        accountInfo.setTextSize(11);
-        accountInfo.setTextColor(0xFF8A8F98);
-        accountInfo.setPadding(0, dp(8), 0, dp(6));
-        root.addView(accountInfo);
 
         signAll.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -1244,10 +1414,8 @@ public class MainActivity extends Activity {
         root.addView(accountsBox);
 
 
-        loginStatus = new TextView(this);
-        loginStatus.setTextSize(11);
-        loginStatus.setTextColor(0xFF8A8F98);
-        loginStatus.setPadding(0, dp(4), 0, dp(4));
+        loginStatus = textView("", 12, 0xFF667085);
+        loginStatus.setPadding(dp(2), dp(12), dp(2), dp(4));
         root.addView(loginStatus);
 
         searchEdit.addTextChangedListener(new android.text.TextWatcher() {
@@ -1358,6 +1526,7 @@ public class MainActivity extends Activity {
         }
         accountsBox.removeAllViews();
         JSONArray arr = cfg.wbAccounts();
+        if (wbOverview != null) wbOverview.setText(arr.length() + " 个账号");
         String q = searchEdit == null ? "" : searchEdit.getText().toString().trim().toLowerCase();
 
         // 勾选集合只保留仍然存在的账号，避免导入/删除后残留
@@ -1410,11 +1579,11 @@ public class MainActivity extends Activity {
         }
         updateSelAllLabel();
         if (shown == 0) {
-            TextView t = new TextView(this);
-            t.setText(arr.length() == 0 ? "（还没有账号，点「+ 添加账号」用浏览器登录）" : "（没有匹配的账号）");
-            t.setTextSize(12);
-            t.setTextColor(0xFF8A8F98);
-            t.setPadding(0, dp(8), 0, dp(8));
+            TextView t = textView(arr.length() == 0 ? "还没有账号\n点击上方「添加账号」用浏览器登录" : "没有匹配的账号",
+                    14, 0xFF98A2B3);
+            t.setGravity(android.view.Gravity.CENTER);
+            t.setPadding(dp(20), dp(36), dp(20), dp(36));
+            t.setBackground(roundedBg(0xFFFFFFFF, 16));
             accountsBox.addView(t);
         }
     }
@@ -1523,14 +1692,11 @@ public class MainActivity extends Activity {
     private View buildAccountCard(final String uid, String name, final String label) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        android.graphics.drawable.GradientDrawable bg =
-                new android.graphics.drawable.GradientDrawable();
-        bg.setColor(0xFFFFFFFF);
-        bg.setCornerRadius(dp(12));
-        bg.setStroke(dp(1), 0xFFE3E6EA);
+        android.graphics.drawable.GradientDrawable bg = roundedBg(0xFFFFFFFF, 16);
+        bg.setStroke(dp(1), selected.contains(uid) ? 0xFF84ADFF : 0xFFE9EDF3);
         card.setBackground(bg);
-        int cq = dp(14);
-        card.setPadding(cq, cq, cq, cq);
+        card.setElevation(dp(1));
+        card.setPadding(dp(14), dp(14), dp(14), dp(12));
 
         String[] st = statCache.get(uid);
 
@@ -1548,37 +1714,29 @@ public class MainActivity extends Activity {
                 } else {
                     selected.remove(uid);
                 }
+                bg.setStroke(dp(1), checked ? 0xFF84ADFF : 0xFFE9EDF3);
                 updateSelAllLabel();
             }
         });
-        row.addView(cb);
+        row.addView(cb, new LinearLayout.LayoutParams(dp(36), dp(44)));
 
-        TextView av = new TextView(this);
         String initial = name.isEmpty() ? "?" : name.substring(0, 1);
-        av.setText(initial);
-        av.setTextSize(17);
-        av.setTextColor(0xFFFFFFFF);
+        TextView av = textView(initial, 18, 0xFFFFFFFF);
+        av.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         av.setGravity(android.view.Gravity.CENTER);
-        android.graphics.drawable.GradientDrawable abg =
-                new android.graphics.drawable.GradientDrawable();
-        abg.setColor(avatarColor(uid));
-        abg.setCornerRadius(dp(9));
-        av.setBackground(abg);
-        LinearLayout.LayoutParams alp =
-                new LinearLayout.LayoutParams(dp(36), dp(36));
-        alp.rightMargin = dp(10);
+        av.setBackground(roundedBg(avatarColor(uid), 22));
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(dp(44), dp(44));
+        alp.rightMargin = dp(12);
         row.addView(av, alp);
 
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
-        TextView nm = new TextView(this);
-        nm.setText(name);
-        nm.setTextSize(16);
+        TextView nm = textView(name, 16, 0xFF182230);
+        nm.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        nm.setSingleLine(true);
+        nm.setEllipsize(android.text.TextUtils.TruncateAt.END);
         col.addView(nm);
-        TextView idv = new TextView(this);
-        idv.setText("UID: " + uid);
-        idv.setTextSize(10);
-        idv.setTextColor(0xFF8A8F98);
+        TextView idv = textView("UID  " + uid, 10, 0xFF98A2B3);
         idv.setSingleLine(true);
         idv.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
         col.addView(idv);
@@ -1600,9 +1758,9 @@ public class MainActivity extends Activity {
             badgeFg = 0xFF1E9E58;
             badgeBg = 0xFFE8F6EE;
         } else {
-            badgeText = "未签到";
-            badgeFg = 0xFFB4453C;
-            badgeBg = 0xFFFCEDEC;
+            badgeText = "待签到";
+            badgeFg = 0xFFB54708;
+            badgeBg = 0xFFFFFAEB;
         }
         // 这个账号正在跑：徽章左边转圈
         if (runningAccounts.contains(uid)) {
@@ -1614,23 +1772,43 @@ public class MainActivity extends Activity {
         row.addView(pill(badgeText, badgeFg, badgeBg));
         card.addView(row);
 
-        TextView stat = new TextView(this);
-        if (st == null) {
-            stat.setText("积分 —　今日 —");
-        } else if ("-1".equals(st[2])) {
-            stat.setText("积分 —　今日 —　" + st[3]);
-        } else {
-            stat.setText("积分 " + st[0] + "　今日 " + st[1] + "　" + st[3]);
-        }
-        stat.setTextSize(12);
-        stat.setTextColor(0xFF4A4F57);
-        stat.setPadding(dp(40), dp(10), 0, dp(6));
-        card.addView(stat);
+        LinearLayout metrics = new LinearLayout(this);
+        metrics.setOrientation(LinearLayout.HORIZONTAL);
+        metrics.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        metrics.setPadding(dp(14), dp(12), dp(14), dp(12));
+        metrics.setBackground(roundedBg(0xFFF7F9FC, 12));
+        LinearLayout.LayoutParams metricParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        metricParams.topMargin = dp(14);
+        card.addView(metrics, metricParams);
+        boolean unavailable = st == null || "-1".equals(st[2]);
+        LinearLayout pointsBox = new LinearLayout(this);
+        pointsBox.setOrientation(LinearLayout.VERTICAL);
+        pointsBox.addView(textView("当前积分", 11, 0xFF667085));
+        TextView points = textView(unavailable ? "—" : st[0], 23, 0xFF175CD3);
+        points.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        points.setPadding(0, dp(4), 0, 0);
+        pointsBox.addView(points);
+        metrics.addView(pointsBox, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout todayBox = new LinearLayout(this);
+        todayBox.setOrientation(LinearLayout.VERTICAL);
+        todayBox.setGravity(android.view.Gravity.END);
+        todayBox.addView(textView("今日新增", 11, 0xFF667085));
+        TextView today = textView(unavailable ? "—" : "+" + st[1], 18, 0xFF067647);
+        today.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        today.setGravity(android.view.Gravity.END);
+        today.setPadding(0, dp(6), 0, 0);
+        todayBox.addView(today);
+        metrics.addView(todayBox);
+        TextView update = textView(st == null ? "正在获取最新状态" : st[3], 11, 0xFF98A2B3);
+        update.setPadding(dp(2), dp(8), 0, 0);
+        card.addView(update);
 
         // 两个任务的小标签并排：签到 / ✈ 旅行（和参考图里那排任务角标一样）
         LinearLayout chips = new LinearLayout(this);
         chips.setOrientation(LinearLayout.HORIZONTAL);
-        chips.setPadding(dp(40), 0, 0, dp(2));
+        chips.setPadding(0, dp(12), 0, dp(2));
 
         boolean signed = st != null && "1".equals(st[2]);
         chips.addView(pill(signed ? "✓ 签到" : "签到",
@@ -1691,7 +1869,7 @@ public class MainActivity extends Activity {
 
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        clp.bottomMargin = dp(10);
+        clp.bottomMargin = dp(12);
         card.setLayoutParams(clp);
         return card;
     }
@@ -2158,37 +2336,49 @@ public class MainActivity extends Activity {
     private View buildModuleCard(final Module m) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        android.graphics.drawable.GradientDrawable bg =
-                new android.graphics.drawable.GradientDrawable();
-        bg.setColor(0xFFFFFFFF);
-        bg.setCornerRadius(dp(12));
-        bg.setStroke(dp(1), 0xFFE3E5E9);
+        android.graphics.drawable.GradientDrawable bg = roundedBg(0xFFFFFFFF, 16);
+        bg.setStroke(dp(1), modSelected.contains(m.id()) ? 0xFF84ADFF : 0xFFE9EDF3);
         card.setBackground(bg);
-        int cq = dp(14);
-        card.setPadding(cq, cq, cq, cq);
+        card.setElevation(dp(1));
+        card.setPadding(dp(14), dp(14), dp(14), dp(12));
 
         LinearLayout titleRow = new LinearLayout(this);
         titleRow.setOrientation(LinearLayout.HORIZONTAL);
         titleRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        TextView nm = new TextView(this);
-        nm.setText(m.name());
-        nm.setTextSize(17);
+        CheckBox moduleCheck = new CheckBox(this);
+        moduleCheck.setChecked(modSelected.contains(m.id()));
+        moduleCheck.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean checked) {
+                if (checked) modSelected.add(m.id()); else modSelected.remove(m.id());
+                bg.setStroke(dp(1), checked ? 0xFF84ADFF : 0xFFE9EDF3);
+                if (homeSelAll != null) {
+                    java.util.List<String> vis = visibleModuleIds();
+                    homeSelAll.setText(!vis.isEmpty() && modSelected.containsAll(vis) ? "取消全选" : "全选");
+                }
+            }
+        });
+        titleRow.addView(moduleCheck, new LinearLayout.LayoutParams(dp(36), dp(44)));
+        TextView icon = textView("doubao".equals(m.id()) ? "豆" : "W", 17, 0xFFFFFFFF);
+        icon.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        icon.setGravity(android.view.Gravity.CENTER);
+        icon.setBackground(roundedBg("doubao".equals(m.id()) ? 0xFF3977F6 : 0xFF12A36D, 13));
+        LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(dp(44), dp(44));
+        iconParams.rightMargin = dp(12);
+        titleRow.addView(icon, iconParams);
+        TextView nm = textView(m.name(), 17, 0xFF182230);
+        nm.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         titleRow.addView(nm, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         if (runningModules.contains(m.id())) {
             android.widget.ProgressBar pb = spinner();
-            LinearLayout.LayoutParams plp =
-                    new LinearLayout.LayoutParams(dp(18), dp(18));
+            LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(dp(18), dp(18));
             plp.leftMargin = dp(6);
             titleRow.addView(pb, plp);
         }
         card.addView(titleRow);
 
-        TextView ds = new TextView(this);
-        ds.setText(m.description());
-        ds.setTextSize(11);
-        ds.setTextColor(0xFF8A8F98);
-        ds.setPadding(0, dp(4), 0, dp(8));
+        TextView ds = textView(m.description(), 12, 0xFF667085);
+        ds.setPadding(dp(48), dp(7), 0, dp(12));
         card.addView(ds);
 
         LinearLayout chips = new LinearLayout(this);
@@ -2285,12 +2475,15 @@ public class MainActivity extends Activity {
             card.addView(chips);
         }
 
-        TextView go = new TextView(this);
-        go.setText("进入 ›");
-        go.setTextSize(12);
-        go.setTextColor(0xFF4A4F57);
-        go.setPadding(0, dp(8), 0, 0);
-        card.addView(go);
+        LinearLayout cardFooter = new LinearLayout(this);
+        cardFooter.setOrientation(LinearLayout.HORIZONTAL);
+        cardFooter.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        cardFooter.setPadding(dp(48), dp(12), 0, 0);
+        cardFooter.addView(textView("长按卡片可立即运行", 11, 0xFF98A2B3),
+                new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        TextView go = textView("管理模块  ›", 12, 0xFF175CD3);
+        cardFooter.addView(go);
+        card.addView(cardFooter);
 
         card.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -2442,16 +2635,9 @@ public class MainActivity extends Activity {
                 .show();
     }
     private TextView pill(String text, int fg, int bgColor) {
-        TextView t = new TextView(this);
-        t.setText(text);
-        t.setTextSize(11);
-        t.setTextColor(fg);
-        android.graphics.drawable.GradientDrawable g =
-                new android.graphics.drawable.GradientDrawable();
-        g.setColor(bgColor);
-        g.setCornerRadius(dp(9));
-        t.setBackground(g);
-        t.setPadding(dp(8), dp(3), dp(8), dp(3));
+        TextView t = textView(text, 11, fg);
+        t.setBackground(roundedBg(bgColor, 20));
+        t.setPadding(dp(10), dp(5), dp(10), dp(5));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         lp.rightMargin = dp(6);
@@ -3207,6 +3393,47 @@ public class MainActivity extends Activity {
                 }
             }
         }, "autotask-catchup").start();
+    }
+
+    private TextView textView(String text, int sp, int color) {
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setTextSize(sp);
+        t.setTextColor(color);
+        t.setIncludeFontPadding(false);
+        return t;
+    }
+
+    private android.graphics.drawable.GradientDrawable roundedBg(int color, int radiusDp) {
+        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+        g.setColor(color);
+        g.setCornerRadius(dp(radiusDp));
+        return g;
+    }
+
+    private void styleButton(Button b, int textColor, int backgroundColor, boolean outline) {
+        b.setTextSize(14);
+        b.setTextColor(textColor);
+        b.setAllCaps(false);
+        b.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        b.setMinWidth(0);
+        b.setMinimumWidth(0);
+        b.setMinHeight(0);
+        b.setMinimumHeight(0);
+        b.setElevation(0);
+        b.setStateListAnimator(null);
+        android.graphics.drawable.GradientDrawable g = roundedBg(backgroundColor, 12);
+        if (outline) g.setStroke(dp(1), 0xFFB2CCFF);
+        b.setBackground(g);
+    }
+
+    private String formatAmount(String raw) {
+        try {
+            long value = Long.parseLong(raw.replaceAll("[^0-9]", ""));
+            return java.text.NumberFormat.getIntegerInstance(java.util.Locale.CHINA).format(value);
+        } catch (Exception ignored) {
+            return raw;
+        }
     }
 
     private int dp(int v) {

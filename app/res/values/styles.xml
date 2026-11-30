@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="AppTheme" parent="android:style/Theme.Material.Light">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowBackground">#F5F7FB</item>
+        <item name="android:colorPrimary">#182230</item>
+        <item name="android:colorPrimaryDark">#182230</item>
+        <item name="android:colorAccent">#3977F6</item>
+        <item name="android:statusBarColor">#182230</item>
+        <item name="android:navigationBarColor">#F5F7FB</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:actionBarStyle">@style/AppActionBar</item>
+        <item name="android:alertDialogTheme">@style/AppDialog</item>
+    </style>
+
+    <style name="AppActionBar" parent="android:style/Widget.Material.ActionBar.Solid">
+        <item name="android:background">#182230</item>
+        <item name="android:titleTextStyle">@style/AppActionBarTitle</item>
+        <item name="android:elevation">0dp</item>
+    </style>
+
+    <style name="AppActionBarTitle" parent="android:style/TextAppearance.Material.Widget.ActionBar.Title">
+        <item name="android:textColor">#FFFFFFFF</item>
+        <item name="android:textSize">20sp</item>
+        <item name="android:fontFamily">sans</item>
+    </style>
+
+    <style name="AppDialog" parent="android:style/Theme.Material.Light.Dialog.Alert">
+        <item name="android:colorAccent">#3977F6</item>
+        <item name="android:background">#FFFFFFFF</item>
+        <item name="android:textColorPrimary">#182230</item>
+        <item name="android:textColorSecondary">#667085</item>
+    </style>
+</resources>

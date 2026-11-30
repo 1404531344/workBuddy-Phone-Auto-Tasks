@@ -66,6 +66,8 @@ public final class Notifier {
     public static Notification running(Context ctx) {
         ensureChannels(ctx);
         return base(ctx, CH_RUN)
+                .setSmallIcon(android.R.drawable.stat_notify_sync_noanim)
+                .setColor(0xFF3977F6)
                 .setContentTitle("自动任务执行中")
                 .setContentText("正在依次运行模块…")
                 .setOngoing(true)
@@ -85,9 +87,12 @@ public final class Notifier {
         PendingIntent pi = PendingIntent.getActivity(ctx, 0, i,
                 PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0));
 
+        boolean failed = title != null && (title.contains("失败") || title.contains("异常"));
         Notification.Builder b = base(ctx, CH_DONE)
+                .setSmallIcon(android.R.drawable.stat_sys_download_done)
+                .setColor(failed ? 0xFFD92D20 : 0xFF12B76A)
                 .setContentTitle(title)
-                .setContentText(lines.length > 0 ? lines[0] : "")
+                .setContentText(lines.length > 0 ? lines[0] : "点按查看运行详情")
                 .setAutoCancel(true)
                 .setCategory(Notification.CATEGORY_REMINDER)
                 .setWhen(System.currentTimeMillis())
@@ -98,6 +103,7 @@ public final class Notifier {
 
         if (lines.length > 1) {
             Notification.InboxStyle st = new Notification.InboxStyle();
+            st.setBigContentTitle(title);
             final int MAX = 6;   // 通知栏展开后最多 6 行，再多系统自己会截断
             for (int k = 0; k < lines.length && k < MAX; k++) {
                 st.addLine(lines[k]);
@@ -105,8 +111,10 @@ public final class Notifier {
             if (lines.length > MAX) {
                 st.addLine("…另有 " + (lines.length - MAX) + " 个模块");
             }
-            st.setSummaryText(lines.length + " 个模块");
+            st.setSummaryText("共 " + lines.length + " 个模块 · 点按查看完整结果");
             b.setStyle(st);
+        } else if (lines.length == 1) {
+            b.setStyle(new Notification.BigTextStyle().bigText(lines[0]));
         }
         nm.notify(ID_DONE, b.build());
     }

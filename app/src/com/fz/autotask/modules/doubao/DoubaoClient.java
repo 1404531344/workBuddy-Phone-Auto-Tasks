@@ -44,7 +44,7 @@ public final class DoubaoClient {
             if (code != 0) {
                 return "失败(" + code + "): " + msg;
             }
-            return "已签到 连登" + continuousDays + "天 额度" + rewardAmount
+            return "已签到 连登" + continuousDays + "天 本次奖励" + rewardAmount
                     + (idempotent ? "（重复签到）" : "");
         }
     }
@@ -62,12 +62,78 @@ public final class DoubaoClient {
         return parseResult(resp);
     }
 
-    /** 清理 Cookie：去掉首尾空白和换行。 */
-    public static String normalizeCookie(String raw) {
-        if (raw == null) {
+    /** 当前账号真实昵称；失败返回空串，由调用方保留原昵称。 */
+    public static String fetchNickname(String cookie) {
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(
+                    "https://www.doubao.com/passport/account/info/v2/").openConnection();
+            conn.setRequestMethod("GET");
+            conn.setConnectTimeout(15000);
+            conn.setReadTimeout(15000);
+            conn.setRequestProperty("Cookie", normalizeCookie(cookie));
+            conn.setRequestProperty("User-Agent", UA);
+            conn.setRequestProperty("Referer", "https://www.doubao.com/");
+            conn.setRequestProperty("Accept", "application/json, text/plain, */*");
+            String text = readAll(conn.getInputStream());
+            org.json.JSONObject response = new org.json.JSONObject(text);
+            if (response.optInt("code", 0) != 0) return "";
+            org.json.JSONObject data = response.optJSONObject("data");
+            if (data == null) return "";
+            String name = data.optString("name", "").trim();
+            if (name.isEmpty()) name = data.optString("screen_name", "").trim();
+            return name;
+        } catch (Exception e) {
             return "";
+        } finally {
+            if (conn != null) conn.disconnect();
         }
-        return raw.trim().replaceAll("[\\r\\n]+", " ").trim();
+    }
+
+    /**
+     * 当前会员可用额度。签到响应的 reward_amount 只是本次奖励，旧积分接口也不是此余额。
+     * 失败返回 -1；0 是有效余额，不能按失败处理。
+     */
+    public static long availableCredit(String cookie) {
+        try {
+            String body = post("https://www.doubao.com"
+                            + "/alice/commerce/sale/subscription/quota/summary/?" + PARAMS,
+                    cookie, "{\"product_line\":\"membership\"}", true);
+            org.json.JSONObject response = new org.json.JSONObject(body);
+            if (response.optInt("code", -1) != 0) return -1;
+            org.json.JSONObject data = response.optJSONObject("data");
+            if (data == null || !data.has("quota_remaining_amount")) return -1;
+            String value = data.optString("quota_remaining_amount", "")
+                    .replaceAll("[^0-9]", "");
+            return value.isEmpty() ? -1 : Long.parseLong(value);
+        } catch (Exception e) {
+            return -1;
+        }
+    }
+
+    /**
+     * 清理 Cookie：去掉首尾空白和换行，并按字段名去重。
+     * WebView 多账号登录后可能返回多个同名 sessionid；首值才是当前选中的账号，
+     * 末值会串到另一账号，必须保留首值。
+     */
+    public static String normalizeCookie(String raw) {
+        if (raw == null) return "";
+        java.util.LinkedHashMap<String, String> values = new java.util.LinkedHashMap<>();
+        for (String part : raw.trim().replaceAll("[\\r\\n]+", " ").split(";")) {
+            String item = part.trim();
+            int eq = item.indexOf('=');
+            if (eq <= 0) continue;
+            String name = item.substring(0, eq).trim();
+            if (!name.isEmpty() && !values.containsKey(name)) {
+                values.put(name, item.substring(eq + 1).trim());
+            }
+        }
+        StringBuilder out = new StringBuilder();
+        for (java.util.Map.Entry<String, String> entry : values.entrySet()) {
+            if (out.length() > 0) out.append("; ");
+            out.append(entry.getKey()).append('=').append(entry.getValue());
+        }
+        return out.toString();
     }
 
     /** 从 Cookie 中提取 sessionid 值。 */
@@ -99,6 +165,11 @@ public final class DoubaoClient {
     // ---------- 内部 ----------
 
     private static String post(String urlStr, String cookie, String body) throws Exception {
+        return post(urlStr, cookie, body, false);
+    }
+
+    private static String post(String urlStr, String cookie, String body, boolean agwStringMode)
+            throws Exception {
         URL url = new URL(urlStr);
         HttpURLConnection conn = (HttpURLConnection) url.openConnection();
         try {
@@ -106,10 +177,11 @@ public final class DoubaoClient {
             conn.setConnectTimeout(15000);
             conn.setReadTimeout(15000);
             conn.setRequestProperty("Content-Type", "application/json");
-            conn.setRequestProperty("Cookie", cookie);
-            conn.setRequestProperty("User-Agent", UA);
+            conn.setRequestProperty("Cookie", normalizeCookie(cookie));
+            conn.setRequestProperty("User-Agent", agwStringMode ? UA : UA);
             conn.setRequestProperty("Origin", "https://www.doubao.com");
             conn.setRequestProperty("Referer", "https://www.doubao.com/");
+            if (agwStringMode) conn.setRequestProperty("Agw-Js-Conv", "str");
             conn.setDoOutput(true);
 
             OutputStream os = conn.getOutputStream();
@@ -130,6 +202,15 @@ public final class DoubaoClient {
         } finally {
             conn.disconnect();
         }
+    }
+
+    private static String readAll(java.io.InputStream input) throws Exception {
+        BufferedReader br = new BufferedReader(new InputStreamReader(input, "UTF-8"));
+        StringBuilder sb = new StringBuilder();
+        String line;
+        while ((line = br.readLine()) != null) sb.append(line);
+        br.close();
+        return sb.toString();
     }
 
     private static Result parseResult(String json) {

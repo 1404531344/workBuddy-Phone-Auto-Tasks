@@ -21,35 +21,68 @@ public class DoubaoLoginActivity extends Activity {
 
     private WebView webView;
     private TextView statusText;
+    private Button saveButton;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
+        if (getActionBar() != null) getActionBar().setDisplayHomeAsUpEnabled(true);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(16), dp(14), dp(16), dp(16));
+        root.setBackgroundColor(0xFFF5F7FB);
 
-        // 顶部提示
+        LinearLayout guide = new LinearLayout(this);
+        guide.setOrientation(LinearLayout.VERTICAL);
+        guide.setPadding(dp(16), dp(15), dp(16), dp(15));
+        android.graphics.drawable.GradientDrawable guideBg = new android.graphics.drawable.GradientDrawable();
+        guideBg.setColor(0xFFFFFFFF);
+        guideBg.setCornerRadius(dp(16));
+        guideBg.setStroke(dp(1), 0xFFE9EDF3);
+        guide.setBackground(guideBg);
+        TextView title = new TextView(this);
+        title.setText("登录豆包账号");
+        title.setTextSize(18);
+        title.setTextColor(0xFF182230);
+        title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        guide.addView(title);
         statusText = new TextView(this);
-        statusText.setText("请在下方登录豆包账号，登录成功后点「保存登录态」");
-        statusText.setTextSize(14);
-        statusText.setPadding(dp(16), dp(12), dp(16), dp(8));
-        root.addView(statusText);
+        statusText.setText("请在下方页面完成扫码或手机号登录");
+        statusText.setTextSize(13);
+        statusText.setTextColor(0xFF667085);
+        statusText.setPadding(0, dp(7), 0, 0);
+        guide.addView(statusText);
+        TextView hint = new TextView(this);
+        hint.setText("检测到登录态后，点击保存即可添加到账号列表");
+        hint.setTextSize(11);
+        hint.setTextColor(0xFF98A2B3);
+        hint.setPadding(0, dp(6), 0, 0);
+        guide.addView(hint);
+        root.addView(guide);
 
-        // 保存按钮
-        Button saveBtn = new Button(this);
-        saveBtn.setText("保存登录态");
-        saveBtn.setTextSize(16);
-        saveBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                saveCookie();
-            }
+        saveButton = new Button(this);
+        saveButton.setText("保存并添加账号");
+        saveButton.setTextSize(15);
+        saveButton.setTextColor(0xFFFFFFFF);
+        saveButton.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        saveButton.setAllCaps(false);
+        saveButton.setElevation(0);
+        saveButton.setStateListAnimator(null);
+        android.graphics.drawable.GradientDrawable saveBg = new android.graphics.drawable.GradientDrawable();
+        saveBg.setColor(0xFF3977F6);
+        saveBg.setCornerRadius(dp(12));
+        saveButton.setBackground(saveBg);
+        saveButton.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { saveCookie(); }
         });
-        root.addView(saveBtn);
+        LinearLayout.LayoutParams saveParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(46));
+        saveParams.topMargin = dp(12);
+        root.addView(saveButton, saveParams);
 
-        // WebView
         webView = new WebView(this);
+        webView.setBackgroundColor(0xFFFFFFFF);
         webView.getSettings().setJavaScriptEnabled(true);
         webView.getSettings().setDomStorageEnabled(true);
         webView.getSettings().setUserAgentString(
@@ -59,29 +92,45 @@ public class DoubaoLoginActivity extends Activity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 super.onPageFinished(view, url);
-                // 检查是否已登录（页面跳转后 Cookie 里应该有 sessionid）
                 String cookie = CookieManager.getInstance().getCookie("https://www.doubao.com");
                 if (cookie != null && cookie.contains("sessionid=") && !cookie.contains("sessionid=;")) {
-                    statusText.setText("已检测到登录态，点「保存登录态」完成");
+                    statusText.setText("已检测到登录态，可以保存并添加账号");
+                    statusText.setTextColor(0xFF067647);
                 }
             }
         });
         webView.setWebChromeClient(new WebChromeClient());
         webView.loadUrl("https://www.doubao.com/");
 
-        root.addView(webView, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        android.widget.FrameLayout browser = new android.widget.FrameLayout(this);
+        android.graphics.drawable.GradientDrawable browserBg = new android.graphics.drawable.GradientDrawable();
+        browserBg.setColor(0xFFFFFFFF);
+        browserBg.setCornerRadius(dp(16));
+        browserBg.setStroke(dp(1), 0xFFE9EDF3);
+        browser.setBackground(browserBg);
+        browser.setPadding(dp(2), dp(2), dp(2), dp(2));
+        browser.addView(webView, new android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT));
+        LinearLayout.LayoutParams browserParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
+        browserParams.topMargin = dp(12);
+        root.addView(browser, browserParams);
         setContentView(root);
     }
 
     private void saveCookie() {
+        saveButton.setEnabled(false);
+        saveButton.setText("正在读取登录信息…");
         String cookie = CookieManager.getInstance().getCookie("https://www.doubao.com");
         if (cookie == null || cookie.isEmpty()) {
+            resetSaveButton();
             Toast.makeText(this, "未检测到 Cookie，请先登录", Toast.LENGTH_SHORT).show();
             return;
         }
         // 检查是否有 sessionid（登录态的关键）
         if (!cookie.contains("sessionid=") || cookie.contains("sessionid=;")) {
+            resetSaveButton();
             Toast.makeText(this, "未检测到登录态，请先登录", Toast.LENGTH_SHORT).show();
             return;
         }
@@ -106,11 +155,23 @@ public class DoubaoLoginActivity extends Activity {
                 new android.webkit.ValueCallback<String>() {
                     @Override
                     public void onReceiveValue(String value) {
-                        String nickname = "";
+                        String domNickname = "";
                         if (value != null && !value.equals("null") && !value.equals("\"\"")) {
-                            nickname = value.replaceAll("^\"|\"$", "").trim();
+                            domNickname = value.replaceAll("^\"|\"$", "").trim();
                         }
-                        finishWithCookie(cookie, nickname);
+                        final String fallbackNickname = domNickname;
+                        statusText.setText("正在读取账号信息…");
+                        new Thread(new Runnable() {
+                            @Override public void run() {
+                                String apiNickname = com.fz.autotask.modules.doubao.DoubaoClient
+                                        .fetchNickname(cookie);
+                                final String nickname = apiNickname.isEmpty()
+                                        ? fallbackNickname : apiNickname;
+                                runOnUiThread(new Runnable() {
+                                    @Override public void run() { finishWithCookie(cookie, nickname); }
+                                });
+                            }
+                        }, "doubao-login-profile").start();
                     }
                 });
     }
@@ -123,6 +184,20 @@ public class DoubaoLoginActivity extends Activity {
         setResult(RESULT_OK, data);
         Toast.makeText(this, "登录态已保存", Toast.LENGTH_SHORT).show();
         finish();
+    }
+
+    private void resetSaveButton() {
+        saveButton.setEnabled(true);
+        saveButton.setText("保存并添加账号");
+    }
+
+    @Override
+    public boolean onOptionsItemSelected(android.view.MenuItem item) {
+        if (item.getItemId() == android.R.id.home) {
+            finish();
+            return true;
+        }
+        return super.onOptionsItemSelected(item);
     }
 
     private int dp(int v) {

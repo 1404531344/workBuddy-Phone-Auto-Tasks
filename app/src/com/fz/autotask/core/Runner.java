@@ -120,8 +120,8 @@ public final class Runner {
         ordered.addAll(failedLines);
         ordered.addAll(okLines);
         String noticeTitle = failCount == 0
-                ? ("✓ " + okCount + " 个模块完成")
-                : ("⚠ " + failCount + " 个失败：" + failedNames(lines));
+                ? ("✓ 自动任务完成 · " + okCount + " 个模块成功")
+                : ("⚠ 自动任务有异常 · " + failCount + " 个失败：" + failedNames(lines));
         Notifier.summary(ctx, noticeTitle, ordered.toArray(new String[0]));
 
         // 自动任务开着才排下一次；关闭状态啥都不排
@@ -200,14 +200,20 @@ public final class Runner {
         // 子任务明细：WorkBuddy 的 "；旅行：…；活跃：…" 只留签到主结论
         int semi = line.indexOf('；');
         String s = semi > 0 ? line.substring(0, semi) : line;
-        // 逐账号括号明细："WorkBuddy：0/1 账号，失败 1（小明 Cookie 失效）" 留前半
+        // 成功行收起逐账号明细；失败行保留一小段原因，便于不打开 App 也能排障。
         int paren = s.indexOf('（');
+        String reason = "";
         if (paren > 0) {
+            if (s.startsWith("✗") && s.endsWith("）")) {
+                reason = s.substring(paren + 1, s.length() - 1).trim();
+                if (reason.length() > 28) reason = reason.substring(0, 28) + "…";
+            }
             s = s.substring(0, paren).trim();
         }
+        if (!reason.isEmpty()) s += " · " + reason;
         // 失败行把 "- " 后的堆栈式长消息也压一下
-        if (s.length() > 42) {
-            s = s.substring(0, 42) + "…";
+        if (s.length() > 64) {
+            s = s.substring(0, 64) + "…";
         }
         return s;
     }
