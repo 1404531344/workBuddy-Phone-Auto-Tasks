@@ -119,6 +119,16 @@ public final class WorkBuddyModule implements Module {
         } catch (Throwable e) {
             sb.append("；活跃失败：").append(e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
         }
+
+        // 成长计划：兑换档位 / 开盲盒 / 抽奖 / 任务领奖，条件够了才动
+        try {
+            String gr = new GrowthModule().run(cfg);
+            if (gr != null && gr.length() > 0) {
+                sb.append("；").append(gr);
+            }
+        } catch (Throwable e) {
+            sb.append("；成长失败：").append(e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
+        }
         return sb.toString();
     }
 }

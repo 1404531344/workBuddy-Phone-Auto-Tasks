@@ -61,7 +61,8 @@ public final class Runner {
                 continue;
             }
             // 旅行 / 活跃都是 WorkBuddy 模块的子任务，已在模块内部跑，不当独立模块再跑一遍
-            if ("workbuddy-travel".equals(m.id()) || "workbuddy-activity".equals(m.id())) {
+            if ("workbuddy-travel".equals(m.id()) || "workbuddy-activity".equals(m.id())
+                    || "workbuddy-growth".equals(m.id())) {
                 continue;
             }
             try {
