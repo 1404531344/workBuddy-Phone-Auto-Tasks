@@ -52,7 +52,10 @@ public class MainActivity extends Activity {
     private boolean sortByCredit = true;
     private final java.util.Set<String> selected = new java.util.HashSet<>();
     private EditText searchEdit;
+    /** uid -> {可用余额, 今日签到分, 是否已签, 更新时间文案, 连登天数, 签到活动累计} */
     private final java.util.Map<String, String[]> statCache = new java.util.concurrent.ConcurrentHashMap<>();
+    /** uid -> 上次取到积分的时间戳：超过 2 分钟或跨天就重拉，避免月初发额度后卡片还是旧数 */
+    private final java.util.Map<String, Long> statAt = new java.util.concurrent.ConcurrentHashMap<>();
     /** uid -> {state, 展示文案}（旅行任务） */
     private final java.util.Map<String, String[]> travelCache = new java.util.concurrent.ConcurrentHashMap<>();
     /** uid -> {今日活跃分, 本月活跃天数}（火焰图标用；今日分只用于取数，界面不展示） */
@@ -1786,17 +1789,28 @@ public class MainActivity extends Activity {
         boolean unavailable = st == null || "-1".equals(st[2]);
         LinearLayout pointsBox = new LinearLayout(this);
         pointsBox.setOrientation(LinearLayout.VERTICAL);
-        pointsBox.addView(textView("当前积分", 11, 0xFF667085));
+        // 「可用积分」= billing 池里的实时余额（TotalCredits），点一下看账本明细（月初会重置周期额度）
+        TextView pointsLabel = textView("可用积分", 11, 0xFF667085);
+        pointsBox.addView(pointsLabel);
         TextView points = textView(unavailable ? "—" : st[0], 23, 0xFF175CD3);
         points.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         points.setPadding(0, dp(4), 0, 0);
         pointsBox.addView(points);
+        View.OnClickListener creditClick = new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showCreditInfo(uid, label);
+            }
+        };
+        pointsLabel.setOnClickListener(creditClick);
+        points.setOnClickListener(creditClick);
         metrics.addView(pointsBox, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         LinearLayout todayBox = new LinearLayout(this);
         todayBox.setOrientation(LinearLayout.VERTICAL);
         todayBox.setGravity(android.view.Gravity.END);
-        todayBox.addView(textView("今日新增", 11, 0xFF667085));
+        // 签到活动的当日积分，和上方「可用积分」不是一个账本，名字必须区分开
+        todayBox.addView(textView("今日签到", 11, 0xFF667085));
         TextView today = textView(unavailable ? "—" : "+" + st[1], 18, 0xFF067647);
         today.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         today.setGravity(android.view.Gravity.END);
@@ -1806,6 +1820,12 @@ public class MainActivity extends Activity {
         TextView update = textView(st == null ? "正在获取最新状态" : st[3], 11, 0xFF98A2B3);
         update.setPadding(dp(2), dp(8), 0, 0);
         card.addView(update);
+        if (st != null && st.length > 5) {
+            TextView ledgers = textView("签到活动累计 " + st[5] + " 分 · 连登 " + st[4] + " 天（与可用积分分开记账）",
+                    11, 0xFF98A2B3);
+            ledgers.setPadding(dp(2), dp(2), 0, 0);
+            card.addView(ledgers);
+        }
 
         // 两个任务的小标签并排：签到 / ✈ 旅行（和参考图里那排任务角标一样）
         LinearLayout chips = new LinearLayout(this);
@@ -2348,6 +2368,93 @@ public class MainActivity extends Activity {
                     public void run() {
                         body.setText(out);
                         renderAccounts();
+                    }
+                });
+            }
+        }).start();
+    }
+
+    /** 点「可用积分」：看这 500 分到底在哪本账上（套餐周期额度 vs 签到活动累计）。 */
+    private void showCreditInfo(final String uid, String label) {
+        final com.fz.autotask.modules.workbuddy.WorkBuddyAccount a = findAccount(uid);
+        if (a == null) {
+            toast("账号已不在列表里");
+            return;
+        }
+        final TextView body = new TextView(this);
+        body.setTextSize(13);
+        body.setPadding(dp(18), dp(14), dp(18), dp(4));
+        body.setText("查询中…");
+        final android.app.AlertDialog dlg = new android.app.AlertDialog.Builder(this)
+                .setTitle("💳 可用积分 · " + ((label == null || label.isEmpty()) ? uid : label))
+                .setView(body)
+                .setPositiveButton("关闭", null)
+                .setNegativeButton("刷新", null)
+                .create();
+        dlg.show();
+        dlg.getButton(android.app.AlertDialog.BUTTON_NEGATIVE).setOnClickListener(
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        body.setText("查询中…");
+                        fetchCreditInto(body, uid, a);
+                    }
+                });
+        fetchCreditInto(body, uid, a);
+    }
+
+    /** 积分账本的取数与渲染：resource-summary 的 Packages / CreditGroups 逐项列出来。 */
+    private void fetchCreditInto(final TextView body, final String uid,
+                                 final com.fz.autotask.modules.workbuddy.WorkBuddyAccount a) {
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                String txt;
+                try {
+                    org.json.JSONObject d = com.fz.autotask.modules.workbuddy.WorkBuddyClient
+                            .resourceSummary(a);
+                    StringBuilder b = new StringBuilder();
+                    b.append("可用余额：").append(d.optString("TotalCredits", "—")).append(" 分\n");
+                    String pkgName = d.optString("SubscriptionPackageName", "");
+                    if (!pkgName.isEmpty()) {
+                        b.append("当前套餐：").append(pkgName).append("\n");
+                    }
+                    b.append("\n按分组（周期总量 / 已用 / 剩余）：\n");
+                    org.json.JSONArray gs = d.optJSONArray("CreditGroups");
+                    for (int i = 0; gs != null && i < gs.length(); i++) {
+                        org.json.JSONObject o = gs.optJSONObject(i);
+                        if (o == null) {
+                            continue;
+                        }
+                        b.append("  ").append(o.optString("Name", o.optString("Kind", "?")))
+                                .append("：").append(o.optString("CycleTotalCapacity", "0"))
+                                .append(" / ").append(o.optString("CycleUsedCapacity", "0"))
+                                .append(" / ").append(o.optString("CycleRemainCapacity", "0"))
+                                .append("\n");
+                    }
+                    b.append("\n按资源包：\n");
+                    org.json.JSONArray ps = d.optJSONArray("Packages");
+                    for (int i = 0; ps != null && i < ps.length(); i++) {
+                        org.json.JSONObject o = ps.optJSONObject(i);
+                        if (o == null || o.optDouble("CycleTotalCapacity", 0) <= 0) {
+                            continue;
+                        }
+                        b.append("  ").append(o.optString("PackageCode", ""))
+                                .append("：").append(o.optString("CycleTotalCapacity", "0"))
+                                .append(" / ").append(o.optString("CycleRemainCapacity", "0")).append(" 剩余")
+                                .append("\n");
+                    }
+                    b.append("\n注意：这里的「周期额度」是按套餐周期（每月）重置的，月初那笔赠送就记在这本账上；");
+                    b.append("签到给的是「Buddy加油站」活动积分（卡片上「今日签到 / 签到活动累计」），两本账不通用。");
+                    txt = b.toString();
+                } catch (Throwable e) {
+                    txt = "查询失败：" + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
+                }
+                final String out = txt;
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        body.setText(out);
                     }
                 });
             }
@@ -2923,7 +3030,7 @@ public class MainActivity extends Activity {
                     }
                     com.fz.autotask.modules.workbuddy.WorkBuddyAccount a =
                             com.fz.autotask.modules.workbuddy.WorkBuddyAccount.from(o);
-                    if (a.uid.isEmpty() || (!force && statCache.containsKey(a.uid))) {
+                    if (a.uid.isEmpty() || (!force && fresh(a.uid))) {
                         continue;
                     }
                     // 卡片的"积分"= 可用余额（resource-summary 的 TotalCredits），
@@ -2968,10 +3075,14 @@ public class MainActivity extends Activity {
                                 bal < 0 ? String.valueOf(s.totalCredits) : trimNum(bal),
                                 String.valueOf(s.todayCredit),
                                 s.checkedIn ? "1" : "0",
-                                "刚刚更新"});
+                                stamp(System.currentTimeMillis()) + " 更新",
+                                String.valueOf(s.streakDays),
+                                String.valueOf(s.totalCredits)});
+                        statAt.put(a.uid, System.currentTimeMillis());
                     } catch (Exception e) {
                         statCache.put(a.uid, new String[]{
-                                bal < 0 ? "—" : trimNum(bal), "—", "-1", "查询失败"});
+                                bal < 0 ? "—" : trimNum(bal), "—", "-1", "查询失败", "0", "0"});
+                        statAt.put(a.uid, System.currentTimeMillis());
                     }
                     any = true;
                 }
@@ -2997,6 +3108,30 @@ public class MainActivity extends Activity {
     }
 
     /** 315.0 → "315"，314.5 → "314.5"。 */
+    private static String stamp(long ms) {
+        return new java.text.SimpleDateFormat("HH:mm", java.util.Locale.CHINA)
+                .format(new java.util.Date(ms));
+    }
+
+    /** 缓存是否还新鲜：同一天且 2 分钟内。跨天或过期都当没有，用来兜住「月初发额度后不刷新」。 */
+    private boolean fresh(String uid) {
+        String[] st = statCache.get(uid);
+        Long at = statAt.get(uid);
+        if (st == null || at == null) {
+            return false;
+        }
+        long now = System.currentTimeMillis();
+        if (now - at > 120_000L) {
+            return false;
+        }
+        java.util.Calendar a1 = java.util.Calendar.getInstance();
+        a1.setTimeInMillis(at);
+        java.util.Calendar a2 = java.util.Calendar.getInstance();
+        a2.setTimeInMillis(now);
+        return a1.get(java.util.Calendar.YEAR) == a2.get(java.util.Calendar.YEAR)
+                && a1.get(java.util.Calendar.DAY_OF_YEAR) == a2.get(java.util.Calendar.DAY_OF_YEAR);
+    }
+
     private static String trimNum(double v) {
         if (Math.abs(v - Math.rint(v)) < 0.001) {
             return String.valueOf((long) Math.rint(v));

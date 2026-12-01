@@ -171,8 +171,29 @@ public final class WorkBuddyClient {
             return -1;
         }
     }
-    public static String checkin(WorkBuddyAccount a) throws Exception {
-        String url = billingBase(a.region) + PREFIX + "/daily-checkin";
+    /** 积分账本原文明细（data 整块），给「可用积分」弹窗用：周期额度、各分组剩余都在里面。 */
+    public static JSONObject resourceSummary(WorkBuddyAccount a) throws Exception {
+        String url = billingBase(a.region) + "/billing/meter/get-user-resource-summary";
+        Http.Resp r = Http.postJson(url, auth(a), "{\"productCode\":\"p_tcaca\"}", TIMEOUT);
+        if (r.unauthorized()) {
+            throw new Unauthorized(r.body);
+        }
+        JSONObject doc = r.json();
+        int code = doc.optInt("code", -1);
+        if (code == 401 || code == 403) {
+            throw new Unauthorized(r.body);
+        }
+        if (code != 0 && code != 200) {
+            throw new Exception("积分明细失败 code=" + code + " " + doc.optString("msg"));
+        }
+        JSONObject d = doc.optJSONObject("data");
+        if (d == null) {
+            throw new Exception("积分明细为空");
+        }
+        return d;
+    }
+
+    public static String checkin(WorkBuddyAccount a) throws Exception {        String url = billingBase(a.region) + PREFIX + "/daily-checkin";
         Http.Resp r = Http.postJson(url, auth(a), "{}", TIMEOUT);
         if (r.unauthorized()) {
             throw new Unauthorized(r.body);
