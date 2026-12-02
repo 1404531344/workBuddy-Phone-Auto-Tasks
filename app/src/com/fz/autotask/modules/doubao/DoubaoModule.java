@@ -36,11 +36,11 @@ public final class DoubaoModule implements Module {
             return "未配置豆包账号";
         }
 
-        // 0:00–6:59 活动服务在重算当日资格，签必然 710010702，还容易触发 checkin_bubble_throttled 节流。
-        // 这段时间直接跳过，等 7 点后的那次自动运行补签。
+        // 0:00–8:59 活动服务在重算当日资格，签必然 710010702，还容易触发 checkin_bubble_throttled 节流。
+        // 这段时间直接跳过，等 9 点后的那次自动运行补签。
         int hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY);
-        if (hour < 7) {
-            return "跳过（凌晨 0–7 点活动重算资格，签到必报 710010702，7 点后自动补签）";
+        if (hour < 9) {
+            return "跳过（0–9 点活动重算资格，签到必报 710010702），9 点后自动补签";
         }
 
         int total = 0;

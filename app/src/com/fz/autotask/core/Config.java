@@ -26,6 +26,8 @@ public final class Config {
     public static final String K_DONE_SLOT = "done_slot"; // 最近一次「已跑过」的时段，如 2026-11-22 00:00
     public static final String K_DOUBAO_ACCOUNTS = "doubao_accounts"; // 豆包 Cookie 数组 [{name,cookie}]
     public static final String K_DOUBAO_STAT = "doubao_sign_cache"; // 按 sessionid 存上次签到结果 {days,credit,date,signed,reward}
+    public static final String K_MODULE_SLOTS = "module_slots"; // 各模块的签到点 {id: "09:00,21:00"}，没有=全部时段
+    public static final String K_MODULE_DONE = "module_done";   // 各模块最近一次签成功的日期 {id: "2026-12-03"}
 
     public static final String K_AUTO = "auto_on";           // 是否开启「每天自动运行」，默认关
     public static final String K_SELFTEST_AT = "selftest_at";     // 自检闹钟计划时间
@@ -126,6 +128,77 @@ public final class Config {
 
     public void setReportCount(int n) {
         sp.edit().putInt(K_REPORT_COUNT, n).apply();
+    }
+
+    /** 模块的签到点（"09:00,21:00"）；null = 全部时段都跑。 */
+    public String[] moduleSlots(String id) {
+        try {
+            JSONObject all = new JSONObject(sp.getString(K_MODULE_SLOTS, "{}"));
+            String raw = all.optString(id, "");
+            if (raw.isEmpty()) {
+                // 豆包只有 9 点后签得动（0–9 点活动重算资格，必报 710010702），默认就不排 0 点
+                return "doubao".equals(id) ? doubaoDefaultSlots() : null;
+            }
+            if ("all".equals(raw)) {
+                return null;
+            }
+            return raw.split(",");
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** 豆包默认签到点 = 配置里 9 点及以后的时段；一个都没有就退回全部。 */
+    private String[] doubaoDefaultSlots() {
+        java.util.List<String> out = new java.util.ArrayList<String>();
+        for (String t : times()) {
+            int c = t.indexOf(':');
+            int h = c > 0 ? Integer.parseInt(t.substring(0, c)) : 0;
+            if (h >= 9) {
+                out.add(t);
+            }
+        }
+        return out.isEmpty() ? null : out.toArray(new String[0]);
+    }
+
+    /** slots 覆盖全部时段时存 "all"（表示不限制），否则存具体时段。 */
+    public void setModuleSlots(String id, java.util.List<String> slots, java.util.List<String> allTimes) {
+        try {
+            JSONObject all = new JSONObject(sp.getString(K_MODULE_SLOTS, "{}"));
+            if (slots == null || slots.isEmpty()) {
+                all.remove(id);
+            } else if (allTimes != null && slots.size() >= allTimes.size()) {
+                all.put(id, "all");
+            } else {
+                all.put(id, android.text.TextUtils.join(",", slots));
+            }
+            sp.edit().putString(K_MODULE_SLOTS, all.toString()).apply();
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** 这个模块今天是否已经签成功过（自动任务用它避免同一模块一天跑好几遍）。 */
+    public boolean moduleDoneToday(String id) {
+        try {
+            JSONObject all = new JSONObject(sp.getString(K_MODULE_DONE, "{}"));
+            return today().equals(all.optString(id, ""));
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    public void markModuleDone(String id) {
+        try {
+            JSONObject all = new JSONObject(sp.getString(K_MODULE_DONE, "{}"));
+            all.put(id, today());
+            sp.edit().putString(K_MODULE_DONE, all.toString()).apply();
+        } catch (Exception ignored) {
+        }
+    }
+
+    public static String today() {
+        return new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.CHINA)
+                .format(new java.util.Date());
     }
 
     public boolean timesMigrated() {

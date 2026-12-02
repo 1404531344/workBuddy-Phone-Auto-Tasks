@@ -38,17 +38,29 @@ public final class Runner {
         }
         boolean ok = false;
         try {
-            ok = runModules(ctx, null);
+            ok = runModules(ctx, null, slot);
         } finally {
             SlotGuard.end(cfg, ok);
         }
     }
 
-    /** 只跑指定 id 的模块；only 为 null 时跑全部。返回 true = 没有模块失败。 */
+    /** 一天只需要签一次的模块：当天签成功后，后面的时段不再重复跑。 */
+    private static final java.util.Set<String> DAILY_ONCE =
+            new java.util.HashSet<String>(java.util.Arrays.asList("doubao"));
+
     public static boolean runModules(Context ctx, java.util.Collection<String> only) {
+        return runModules(ctx, only, null);
+    }
+
+    /**
+     * @param autoSlot 定时/补跑时传当前时段（如 "09:00"）：只跑 signup 点匹配的模块，
+     *                 且「日签一次」的模块当天已签就跳过；手动点传 null，全部照跑。
+     */
+    public static boolean runModules(Context ctx, java.util.Collection<String> only, String autoSlot) {
         Config cfg = new Config(ctx);
         final java.util.Set<String> sel = only == null ? null : new java.util.HashSet<>(only);
         List<String> lines = new ArrayList<String>();
+        List<String> skippedDone = new ArrayList<String>();
         int okCount = 0;
         int failCount = 0;
 
@@ -66,6 +78,18 @@ public final class Runner {
             // 旅行 / 活跃都是 WorkBuddy 模块的子任务，已在模块内部跑，不当独立模块再跑一遍
             if ("workbuddy-travel".equals(m.id()) || "workbuddy-activity".equals(m.id())) {
                 continue;
+            }
+            if (autoSlot != null) {
+                String[] slots = cfg.moduleSlots(m.id());
+                if (slots != null && !containsSlot(slots, autoSlot)) {
+                    Log.i(TAG, "skip " + m.id() + ": 不在签到点 " + autoSlot);
+                    continue;
+                }
+                if (DAILY_ONCE.contains(m.id()) && cfg.moduleDoneToday(m.id())) {
+                    Log.i(TAG, "skip " + m.id() + ": 今天已签过");
+                    skippedDone.add(m.name() + "（今天已签）");
+                    continue;
+                }
             }
             runnable.add(m);
         }
@@ -118,6 +142,10 @@ public final class Runner {
                 out[i] = "✗ " + runnable.get(i).name() + "：失败 - 未返回结果";
                 failed[i] = true;
             }
+            // 自动跑成功 → 记下「今天这个模块签过了」，后面时段不再重复
+            if (autoSlot != null && !failed[i] && !out[i].contains("跳过")) {
+                cfg.markModuleDone(runnable.get(i).id());
+            }
             lines.add(out[i]);
             if (failed[i]) {
                 failCount++;
@@ -125,10 +153,27 @@ public final class Runner {
                 okCount++;
             }
         }
+        // 今天已签、被签到点去重掉的模块也记一行，否则日志里看不出「为什么少了豆包」
+        for (String s : skippedDone) {
+            lines.add("⏸ " + s);
+        }
         Log.i(TAG, "perf runModules 总耗时 " + (System.currentTimeMillis() - tRun) + "ms / "
                 + runnable.size() + " 个模块");
         perfLog(ctx, "runModules 总=" + (System.currentTimeMillis() - tRun) + "ms "
                 + runnable.size() + "模块 " + durations(runnable, dur));
+
+        if (autoSlot != null && runnable.isEmpty()) {
+            // 这个时段没有要跑的模块（签到点不包含它 / 今天都已签过）：不发通知，只排下一次
+            if (!skippedDone.isEmpty()) {
+                RunLog.append(ctx, new SimpleDateFormat("MM-dd HH:mm", Locale.CHINA).format(new Date())
+                        + "  " + autoSlot + " 跳过", skippedDone);
+            }
+            if (cfg.autoOn()) {
+                AlarmScheduler.cancelBackup(ctx);
+                AlarmScheduler.scheduleNext(ctx, cfg.times());
+            }
+            return true;
+        }
 
         if (lines.isEmpty()) {
             lines.add("没有启用任何模块");
@@ -263,6 +308,15 @@ public final class Runner {
             s = s.substring(0, 64) + "…";
         }
         return s;
+    }
+
+    private static boolean containsSlot(String[] slots, String slot) {
+        for (String s : slots) {
+            if (s != null && s.trim().equals(slot)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** 模块返回值里出现 "0/N 账号" 或明确失败字样，视为失败，不能登记时段。 */

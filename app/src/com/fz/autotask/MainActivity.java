@@ -209,7 +209,7 @@ public class MainActivity extends Activity {
 
         TextView sub = new TextView(this);
         sub.setText(cfg.autoOn()
-                ? ("每天 " + AlarmScheduler.display(cfg.times()) + " 各跑一遍，结束后只发一条通知")
+                ? ("每天 " + AlarmScheduler.display(cfg.times()) + " 按各模块签到点跑；当天签过的模块后面不再重复，结束后只发一条通知")
                 : "已关闭自动运行：点右上角齿轮开启，也可以自己点「一键签到」");
         sub.setTextSize(12);
         sub.setTextColor(0xFF667085);
@@ -607,7 +607,7 @@ public class MainActivity extends Activity {
         input.setHint("01:40,09:00,21:00");
         new android.app.AlertDialog.Builder(this)
                 .setTitle("每天几点执行（可写多个）")
-                .setMessage("多个时间用逗号隔开，例如：\n01:40,09:00,21:00\n到点各跑一遍，跑完只发一条通知。")
+                .setMessage("多个时间用逗号隔开，例如：\n00:00,09:00,21:00\n每个模块只在它自己的签到点跑（卡片右上角可改），当天签过的模块后面不再重复，跑完只发一条通知。")
                 .setView(input)
                 .setPositiveButton("保存", new android.content.DialogInterface.OnClickListener() {
                     @Override
@@ -2764,6 +2764,83 @@ public class MainActivity extends Activity {
             }
         }).start();
     }
+    /** 卡右上角的签到点文案："⏰ 全部" / "⏰ 09:00 · 21:00"；今天签过变成 "✓ …"。 */
+    private String slotLabel(String[] slots, boolean done) {
+        StringBuilder sb = new StringBuilder(done ? "✓ " : "⏰ ");
+        if (slots == null || slots.length == 0) {
+            sb.append("全部");
+        } else {
+            for (int i = 0; i < slots.length; i++) {
+                if (i > 0) {
+                    sb.append("·");
+                }
+                sb.append(shortHour(slots[i]));
+            }
+        }
+        return sb.toString();
+    }
+
+    /** "09:00" → "9"，"21:00" → "21"，"01:40" → "1:40"，省地方。 */
+    private static String shortHour(String hhmm) {
+        String s = hhmm == null ? "" : hhmm.trim();
+        int c = s.indexOf(':');
+        if (c <= 0) {
+            return s;
+        }
+        try {
+            int h = Integer.parseInt(s.substring(0, c));
+            String m = s.substring(c + 1);
+            return "00".equals(m) ? String.valueOf(h) : (h + ":" + m);
+        } catch (Exception e) {
+            return s;
+        }
+    }
+
+    /** 选这个模块的签到点：勾选要跑的时段，全勾=全部时段。 */
+    private void pickModuleSlots(final String id, String name) {
+        final java.util.List<String> times = cfg.times();
+        if (times.isEmpty()) {
+            toast("先在右上角设置运行时间");
+            return;
+        }
+        String[] cur = cfg.moduleSlots(id);
+        final boolean[] checked = new boolean[times.size()];
+        for (int i = 0; i < times.size(); i++) {
+            checked[i] = cur == null || java.util.Arrays.asList(cur).contains(times.get(i));
+        }
+        new android.app.AlertDialog.Builder(this)
+                .setTitle(name + " · 签到点")
+                .setMultiChoiceItems(times.toArray(new String[0]), checked,
+                        new android.content.DialogInterface.OnMultiChoiceClickListener() {
+                            @Override
+                            public void onClick(android.content.DialogInterface d, int which, boolean isChecked) {
+                                checked[which] = isChecked;
+                            }
+                        })
+                .setPositiveButton("保存", new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface d, int which) {
+                        java.util.List<String> picked = new java.util.ArrayList<String>();
+                        for (int i = 0; i < times.size(); i++) {
+                            if (checked[i]) {
+                                picked.add(times.get(i));
+                            }
+                        }
+                        if (picked.isEmpty()) {
+                            toast("至少勾一个时段");
+                            return;
+                        }
+                        cfg.setModuleSlots(id, picked, times);
+                        toast(picked.size() == times.size()
+                                ? "已设为每个时段都跑"
+                                : "只在 " + android.text.TextUtils.join("、", picked) + " 跑");
+                        showHome();
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
     /** 首页的模块卡片：外观与账号卡片一致（标题/副标题/状态角标/进入） */
     private View buildModuleCard(final Module m) {
         LinearLayout card = new LinearLayout(this);
@@ -2801,6 +2878,26 @@ public class MainActivity extends Activity {
         nm.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         titleRow.addView(nm, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        // 右上角：这个模块的签到点（在哪些时段跑）。点一下改，签过变绿
+        String[] mSlots = cfg.moduleSlots(m.id());
+        boolean mDone = cfg.moduleDoneToday(m.id());
+        TextView slotPill = pill(slotLabel(mSlots, mDone),
+                mDone ? 0xFF1E9E58 : 0xFF8A8F98,
+                mDone ? 0xFFE8F6EE : 0xFFF2F3F5);
+        slotPill.setSingleLine(true);
+        slotPill.setPadding(dp(9), dp(5), dp(9), dp(5));
+        LinearLayout.LayoutParams slotLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        slotLp.leftMargin = dp(6);
+        slotPill.setLayoutParams(slotLp);
+        slotPill.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                pickModuleSlots(m.id(), m.name());
+            }
+        });
+        titleRow.addView(slotPill);
         if (runningModules.contains(m.id())) {
             android.widget.ProgressBar pb = spinner();
             LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(dp(18), dp(18));
@@ -3975,6 +4072,7 @@ public class MainActivity extends Activity {
         }
     }
 }
+
 
 
 
