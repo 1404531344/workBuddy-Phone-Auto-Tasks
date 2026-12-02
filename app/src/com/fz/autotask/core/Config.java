@@ -25,6 +25,7 @@ public final class Config {
     public static final String K_TIMES_MIGRATED = "times_migrated"; // 单时段 → 多时段的一次性迁移标记
     public static final String K_DONE_SLOT = "done_slot"; // 最近一次「已跑过」的时段，如 2026-11-22 00:00
     public static final String K_DOUBAO_ACCOUNTS = "doubao_accounts"; // 豆包 Cookie 数组 [{name,cookie}]
+    public static final String K_DOUBAO_STAT = "doubao_sign_cache"; // 按 sessionid 存上次签到结果 {days,credit,date,signed,reward}
 
     public static final String K_AUTO = "auto_on";           // 是否开启「每天自动运行」，默认关
     public static final String K_SELFTEST_AT = "selftest_at";     // 自检闹钟计划时间
@@ -494,8 +495,50 @@ public final class Config {
         sp.edit().putString(K_DOUBAO_ACCOUNTS, out.toString()).apply();
     }
 
-    /** 豆包 Cookie 里的 sessionid（账号唯一标识）；没有返回空串。 */
-    public static String doubaoSessionId(String cookie) {
+    /** 上次签到结果（按 sessionid 存）：{连登天数, 可用额度, 签到日期, 是否已签, 本次奖励}；没有返回 null。 */
+    public String[] doubaoStat(String key) {
+        if (key == null || key.isEmpty()) {
+            return null;
+        }
+        try {
+            JSONObject all = new JSONObject(sp.getString(K_DOUBAO_STAT, "{}"));
+            JSONArray a = all.optJSONArray(key);
+            if (a == null) {
+                return null;
+            }
+            String[] st = new String[5];
+            for (int i = 0; i < 5; i++) {
+                st[i] = a.optString(i, "");
+            }
+            return st;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** 存上次签到结果；空字段保留旧值（模块只回填连登/日期，不该把额度冲成空）。 */
+    public void saveDoubaoStat(String key, String[] st) {
+        if (key == null || key.isEmpty() || st == null) {
+            return;
+        }
+        try {
+            JSONObject all = new JSONObject(sp.getString(K_DOUBAO_STAT, "{}"));
+            JSONArray old = all.optJSONArray(key);
+            JSONArray a = new JSONArray();
+            for (int i = 0; i < 5; i++) {
+                String v = i < st.length && st[i] != null ? st[i] : "";
+                if (v.isEmpty() && old != null) {
+                    v = old.optString(i, "");
+                }
+                a.put(v);
+            }
+            all.put(key, a);
+            sp.edit().putString(K_DOUBAO_STAT, all.toString()).apply();
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** 豆包 Cookie 里的 sessionid（账号唯一标识）；没有返回空串。 */    public static String doubaoSessionId(String cookie) {
         if (cookie == null || cookie.isEmpty()) {
             return "";
         }

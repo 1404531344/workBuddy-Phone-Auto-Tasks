@@ -69,6 +69,10 @@ public final class DoubaoModule implements Module {
                 if (r.code == 0 && r.checkedIn) {
                     signed++;
                     appendDetail(details, name + " 连登" + r.continuousDays + "天");
+                    // 记下连登天数，账号页不用再等用户手动签到也能显示
+                    cfg.saveDoubaoStat(com.fz.autotask.core.Config.doubaoSessionId(cookie),
+                            new String[]{String.valueOf(r.continuousDays), "", r.checkinDate,
+                                    "1", String.valueOf(r.rewardAmount)});
                 } else {
                     failed++;
                     appendDetail(details, name + " " + r.msg);

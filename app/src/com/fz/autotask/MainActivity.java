@@ -677,8 +677,47 @@ public class MainActivity extends Activity {
     private void showDoubaoDetail() {
         onHome = false;
         setTitle("豆包 · 天天领额度");
+        seedDoubaoStat();
         setContentView(buildDoubaoView());
         refreshDoubaoAccountInfo();
+    }
+
+    /** 进页先把上次签到结果（连登天数等）从 prefs 灌回内存缓存，否则重启后一律显示「—」。 */
+    private void seedDoubaoStat() {
+        try {
+            org.json.JSONArray arr = cfg.doubaoAccounts();
+            for (int i = 0; i < arr.length(); i++) {
+                org.json.JSONObject o = arr.optJSONObject(i);
+                if (o == null) {
+                    continue;
+                }
+                String[] st = cfg.doubaoStat(doubaoKeyOf(i));
+                if (st != null) {
+                    doubaoStatCache.put(String.valueOf(i), st);
+                }
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** 第 idx 个豆包账号的持久化键：优先 sessionid，没 Cookie 时退回下标。 */
+    private String doubaoKeyOf(int idx) {
+        try {
+            org.json.JSONArray arr = cfg.doubaoAccounts();
+            org.json.JSONObject o = arr.optJSONObject(idx);
+            String sid = o == null ? "" : com.fz.autotask.modules.doubao.DoubaoClient.extractSessionId(o.optString("cookie", ""));
+            return sid.isEmpty() ? "idx" + idx : sid;
+        } catch (Exception e) {
+            return "idx" + idx;
+        }
+    }
+
+    /** 内存缓存 → prefs，让连登天数在重启后还在。 */
+    private void persistDoubaoStat(int idx) {
+        String[] st = doubaoStatCache.get(String.valueOf(idx));
+        if (st != null) {
+            cfg.saveDoubaoStat(doubaoKeyOf(idx), st);
+        }
     }
 
     private View buildDoubaoView() {
@@ -1082,6 +1121,10 @@ public class MainActivity extends Activity {
                         if (old != null) System.arraycopy(old, 0, next, 0, Math.min(old.length, next.length));
                         next[1] = String.valueOf(credit);
                         doubaoStatCache.put(key, next);
+                        try {
+                            persistDoubaoStat(Integer.parseInt(key));
+                        } catch (Exception ignored) {
+                        }
                     } else {
                         failed++;
                     }
@@ -1164,6 +1207,7 @@ public class MainActivity extends Activity {
                                         r.checkedIn ? "1" : "0",
                                         String.valueOf(r.rewardAmount)
                                 });
+                                persistDoubaoStat(idx);
                                 toast(credit >= 0
                                         ? "已签到，连登 " + r.continuousDays + " 天，可用额度 " + credit
                                         : "已签到，连登 " + r.continuousDays + " 天，本次奖励 " + r.rewardAmount);
@@ -1218,6 +1262,7 @@ public class MainActivity extends Activity {
                                         r.checkedIn ? "1" : "0",
                                         String.valueOf(r.rewardAmount)
                                 });
+                                persistDoubaoStat(i);
                             }
                         } catch (Exception ignored) {}
                     }
