@@ -241,6 +241,11 @@ public final class Config {
     public void setPendingState(String s) {
         sp.edit().putString(K_PENDING, s == null ? "" : s).apply();
     }
+
+    /** 清空所有授权的 state（应用内 WebView 登录不再需要它，也顺手清掉历史遗留的）。 */
+    public void clearPendingStates() {
+        sp.edit().putString(K_PENDING, "").apply();
+    }
     public JSONArray wbAccounts() {
         String s = sp.getString(K_WB_ACCOUNTS, "[]");
         try {
@@ -306,7 +311,22 @@ public final class Config {
                 if (uid.isEmpty() || "null".equals(uid)) {
                     byUid.put("__noud_" + i, o);
                 } else {
-                    byUid.put(uid, o);
+                    JSONObject old = byUid.get(uid);
+                    // 传入的是旧快照（比如签到线程开跑时拍的），库里已经换上新 token 了：
+                    // 只把非凭据字段（备注名）并过去，凭据保持库里的，否则刚登录的 token 会被写回去
+                    if (old != null && tokenIat(old) > tokenIat(o)) {
+                        String label = o.optString("label", "");
+                        if (!label.isEmpty() && !"null".equals(label)
+                                && !label.equals(old.optString("label", ""))) {
+                            try {
+                                old.put("label", label);
+                            } catch (Exception ignored) {
+                            }
+                        }
+                        byUid.put(uid, old);
+                    } else {
+                        byUid.put(uid, o);
+                    }
                 }
             }
         }
@@ -314,10 +334,73 @@ public final class Config {
         for (JSONObject o : byUid.values()) {
             merged.put(o);
         }
+        writeWbAccounts(merged);
+    }
+
+    /** 整表覆盖写（不合并）。删除 / 清空这类「少一条就是少一条」的场景必须用它。 */
+    public void writeWbAccounts(JSONArray arr) {
+        String s = arr == null ? "[]" : arr.toString();
         sp.edit()
-                .putString(K_WB_ACCOUNTS, merged.toString())
-                .putString(K_WB_BACKUP, merged.toString())
+                .putString(K_WB_ACCOUNTS, s)
+                .putString(K_WB_BACKUP, s)
                 .apply();
+    }
+
+    /**
+     * 按 uid 精确删除。
+     *
+     * 不能复用 saveWbAccounts：那个方法为了并发安全会把库里现有的账号并回来，
+     * 删除时传进去的数组本来就不含要删的账号，合并一过又原样加回来了 —— 这就是
+     * 「勾了账号点删除，提示已删除，列表里还在」的原因。
+     */
+    public int removeWbAccounts(java.util.Collection<String> uids) {
+        if (uids == null || uids.isEmpty()) {
+            return 0;
+        }
+        java.util.HashSet<String> del = new java.util.HashSet<String>(uids);
+        JSONArray cur = wbAccounts();
+        JSONArray out = new JSONArray();
+        int removed = 0;
+        for (int i = 0; i < cur.length(); i++) {
+            JSONObject o = cur.optJSONObject(i);
+            if (o == null) {
+                continue;
+            }
+            String uid = o.optString("uid", "");
+            if (del.contains(uid)) {
+                removed++;
+            } else {
+                out.put(o);
+            }
+        }
+        if (removed > 0) {
+            writeWbAccounts(out);
+        }
+        return removed;
+    }
+
+    /** JWT 的 iat（签发时间，秒）；取不到返回 -1。用来判断两个 token 谁更新。 */
+    private static long tokenIat(JSONObject o) {
+        if (o == null) {
+            return -1L;
+        }
+        String at = o.optString("accessToken", "");
+        if (at == null || at.isEmpty() || "null".equals(at)) {
+            return -1L;
+        }
+        try {
+            int a = at.indexOf('.');
+            int b = at.indexOf('.', a + 1);
+            if (a < 0 || b < 0) {
+                return -1L;
+            }
+            byte[] raw = android.util.Base64.decode(at.substring(a + 1, b),
+                    android.util.Base64.URL_SAFE | android.util.Base64.NO_PADDING | android.util.Base64.NO_WRAP);
+            JSONObject p = new JSONObject(new String(raw, "UTF-8"));
+            return p.optLong("iat", -1L);
+        } catch (Throwable t) {
+            return -1L;
+        }
     }
 
     private static JSONArray dedupeByUid(JSONArray arr) {

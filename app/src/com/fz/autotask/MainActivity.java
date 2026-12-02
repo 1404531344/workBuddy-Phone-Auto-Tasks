@@ -1479,21 +1479,17 @@ public class MainActivity extends Activity {
                         .setPositiveButton("删除", new android.content.DialogInterface.OnClickListener() {
                             @Override
                             public void onClick(android.content.DialogInterface d, int w) {
-                                JSONArray arr = cfg.wbAccounts();
-                                JSONArray out = new JSONArray();
-                                for (int i = 0; i < arr.length(); i++) {
-                                    JSONObject o = arr.optJSONObject(i);
-                                    if (o != null && !selected.contains(str(o, "uid"))) {
-                                        out.put(o);
-                                    }
-                                }
-                                cfg.saveWbAccounts(out);
+                                // 精确删除：不能走 saveWbAccounts（它会按 uid 把库里的旧账号并回来）
+                                int removed = cfg.removeWbAccounts(new java.util.ArrayList<String>(selected));
                                 for (String u : selected) {
                                     statCache.remove(u);
+                                    travelCache.remove(u);
+                                    growthCache.remove(u);
                                 }
                                 selected.clear();
                                 renderAccounts();
-                                toast("已删除 " + n + " 个");
+                                refreshAccountInfo();
+                                toast(removed > 0 ? ("已删除 " + removed + " 个") : "没找到要删的账号，刷新一下列表再试");
                             }
                         })
                         .setNegativeButton("取消", null)
@@ -1511,10 +1507,12 @@ public class MainActivity extends Activity {
                                 + "请务必选「手机号 + 验证码」——其他方式（微信、QQ、邮箱、SSO）即使显示登录成功，"
                                 + "也常常拿不到账号信息，列表里不会出现新账号。\n\n"
                                 + "登录完成后按返回键回到本 App，账号会自动补上（不需要在网页里点任何额外的按钮）。")
-                        .setPositiveButton("去浏览器登录", new android.content.DialogInterface.OnClickListener() {
+                        .setPositiveButton("去登录", new android.content.DialogInterface.OnClickListener() {
                             @Override
                             public void onClick(android.content.DialogInterface d, int w) {
-                                startLogin(loginStatus);
+                                // 应用内 WebView 授权：每次先清 cookie，避免把浏览器里的旧（已失效）登录态换回来
+                                startActivity(new Intent(MainActivity.this,
+                                        WorkBuddyLoginActivity.class));
                             }
                         })
                         .setNegativeButton("取消", null)
@@ -2943,18 +2941,14 @@ public class MainActivity extends Activity {
                         } else if (which == 1) {
                             signOne(uid);
                         } else {
-                            JSONArray arr = cfg.wbAccounts();
-                            JSONArray out = new JSONArray();
-                            for (int i = 0; i < arr.length(); i++) {
-                                JSONObject o = arr.optJSONObject(i);
-                                if (o != null && !uid.equals(str(o, "uid"))) {
-                                    out.put(o);
-                                }
-                            }
-                            cfg.saveWbAccounts(out);
+                            int removed = cfg.removeWbAccounts(
+                                    java.util.Collections.singletonList(uid));
                             statCache.remove(uid);
+                            travelCache.remove(uid);
+                            growthCache.remove(uid);
                             renderAccounts();
-                            toast("已删除");
+                            refreshAccountInfo();
+                            toast(removed > 0 ? "已删除" : "这个账号已经不在列表里了");
                         }
                     }
                 })
@@ -3545,6 +3539,9 @@ public class MainActivity extends Activity {
         dbg("onResume pending=[" + cfg.pendingState() + "]");
         super.onResume();
         checkSelfTestResult();
+        // 从「添加账号」页回来时账号可能已经变了，先把列表和统计画一遍
+        renderAccounts();
+        refreshAccountInfo();
         // 时段被 ROM 冻结吞掉时，打开 App 立刻补跑，不用再手动点「一键签到」
         autoCatchUp();
         // 从浏览器回来（或 App 被系统回收后重进）时补一次取 token —— 轮询线程可能已经没了

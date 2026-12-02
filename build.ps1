@@ -48,9 +48,9 @@ $lines = @('--release','8','-encoding','UTF-8','-nowarn','-classpath',$Jar,'-d',
 [IO.File]::WriteAllLines($argFile, [string[]]$lines, [Text.Encoding]::ASCII)
 
 $ErrorActionPreference = 'Continue'
-& cmd /c "`"$javac`" @`"$argFile`" > `"$Build\javac.out`" 2>&1"
+# 直接调 javac：交给 cmd /c 时参数里的引号会被吞掉，javac 根本不跑还返回 0（classes: 0 卡在这）
+& $javac "@$argFile" 2>&1 | ForEach-Object { L $_ }
 $jc = $LASTEXITCODE
-if (Test-Path "$Build\javac.out") { Get-Content "$Build\javac.out" -Encoding Default | ForEach-Object { L $_ } }
 $ErrorActionPreference = 'Continue'
 if ($jc -ne 0) { Die ("javac failed (exit " + $jc + ")") }
 L 'javac ok'

@@ -40,6 +40,12 @@
             android:label="豆包登录"
             android:exported="false" />
 
+        <activity
+            android:name=".WorkBuddyLoginActivity"
+            android:label="WorkBuddy 登录"
+            android:windowSoftInputMode="adjustResize"
+            android:exported="false" />
+
         <receiver
             android:name=".core.TaskReceiver"
             android:exported="false" />

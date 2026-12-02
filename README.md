@@ -33,6 +33,8 @@
 - 活跃火焰右侧两颗角标：`🎁 能量/单次消耗`（够开就变绿）、`🎰 抽奖次数`（有次数就变绿）。
 - 支持搜索、积分排序、全选、批量删除和选中账号后一键签到。
 - 添加账号时请使用「手机号 + 验证码」登录，完成后返回 App 会自动同步。
+- 登录在应用内 WebView 完成，每次进入都会先清空 WebView 的 Cookie：这样不会把浏览器里那套**已失效的旧登录态**换回来，也不会把两个账号的登录态串在一起。拿到的凭据会先打一次接口验证，401 就不写库，直接提示重新登录。
+- 自动任务跑完写回账号时按 token 签发时间（JWT `iat`）取新：旧快照不会把刚登录的新 token 覆盖掉。
 
 ### 成长计划（盲盒 / 抽奖 / 兑换）
 
@@ -84,6 +86,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 app/src/com/fz/autotask/
 ├── MainActivity.java          # 首页、模块页与统一 UI 组件
 ├── DoubaoLoginActivity.java   # 豆包登录页
+├── WorkBuddyLoginActivity.java# WorkBuddy 应用内 WebView 授权登录
 ├── core/                      # 配置、调度、运行与通知
 └── modules/                   # WorkBuddy、豆包模块
 ```
