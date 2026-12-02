@@ -992,7 +992,19 @@ public class MainActivity extends Activity {
         nameView.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { doubaoRename(idx, o.optString("name", "")); }
         });
-        topRow.addView(nameView, new LinearLayout.LayoutParams(0,
+        // 名称 + 登录时间竖排：省掉底部那行，卡片更扁
+        String time = "登录时间未记录";
+        if (savedAt > 0) {
+            java.text.SimpleDateFormat sdf = new java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.CHINA);
+            time = "登录于 " + sdf.format(new java.util.Date(savedAt));
+        }
+        LinearLayout nameCol = new LinearLayout(this);
+        nameCol.setOrientation(LinearLayout.VERTICAL);
+        nameCol.addView(nameView);
+        TextView timeView = textView(time, 10, 0xFF98A2B3);
+        timeView.setSingleLine(true);
+        nameCol.addView(timeView);
+        topRow.addView(nameCol, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
         String badgeText;
@@ -1016,11 +1028,11 @@ public class MainActivity extends Activity {
         LinearLayout metrics = new LinearLayout(this);
         metrics.setOrientation(LinearLayout.HORIZONTAL);
         metrics.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        metrics.setPadding(dp(14), dp(12), dp(14), dp(12));
+        metrics.setPadding(dp(12), dp(9), dp(12), dp(9));
         metrics.setBackground(roundedBg(0xFFF7F9FC, 12));
         LinearLayout.LayoutParams metricParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        metricParams.topMargin = dp(14);
+        metricParams.topMargin = dp(10);
         card.addView(metrics, metricParams);
 
         LinearLayout creditBox = new LinearLayout(this);
@@ -1028,7 +1040,7 @@ public class MainActivity extends Activity {
         creditBox.addView(textView("可用额度", 11, 0xFF667085));
         String credit = stat == null || stat.length < 2 || stat[1] == null || stat[1].isEmpty()
                 ? "—" : formatAmount(stat[1]);
-        TextView creditValue = textView(credit, 25, valid ? 0xFF175CD3 : 0xFF98A2B3);
+        TextView creditValue = textView(credit, 22, valid ? 0xFF175CD3 : 0xFF98A2B3);
         creditValue.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         creditValue.setPadding(0, dp(3), 0, 0);
         creditBox.addView(creditValue);
@@ -1041,35 +1053,14 @@ public class MainActivity extends Activity {
         streakBox.addView(textView("连续签到", 11, 0xFF667085));
         String days = stat == null || stat.length < 1 || stat[0] == null || stat[0].isEmpty()
                 || "0".equals(stat[0]) ? "—" : stat[0] + " 天";
-        TextView streakValue = textView(days, 18, 0xFF344054);
+        TextView streakValue = textView(days, 16, 0xFF344054);
         streakValue.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         streakValue.setGravity(android.view.Gravity.END);
         streakValue.setPadding(0, dp(6), 0, 0);
         streakBox.addView(streakValue);
         metrics.addView(streakBox);
 
-        if (stat != null && stat.length > 4 && stat[4] != null
-                && !stat[4].isEmpty() && !"0".equals(stat[4])) {
-            TextView reward = textView("本次签到  +" + stat[4] + " 额度", 11, 0xFF067647);
-            reward.setPadding(dp(10), dp(5), dp(10), dp(5));
-            reward.setBackground(roundedBg(0xFFECFDF3, 8));
-            LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            rp.topMargin = dp(10);
-            card.addView(reward, rp);
-        }
-
-        LinearLayout bottom = new LinearLayout(this);
-        bottom.setOrientation(LinearLayout.HORIZONTAL);
-        bottom.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        bottom.setPadding(dp(2), dp(10), 0, 0);
-        String time = "登录时间未记录";
-        if (savedAt > 0) {
-            java.text.SimpleDateFormat sdf = new java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.CHINA);
-            time = "登录于 " + sdf.format(new java.util.Date(savedAt));
-        }
-        bottom.addView(textView(time, 11, 0xFF98A2B3), new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        // 签到按钮和额度/连签同一行，省一行高度
         Button signOne = new Button(this);
         signOne.setText("签到");
         signOne.setTextSize(12);
@@ -1081,8 +1072,21 @@ public class MainActivity extends Activity {
         signOne.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { doubaoSignOne(idx); }
         });
-        bottom.addView(signOne, new LinearLayout.LayoutParams(dp(78), dp(38)));
-        card.addView(bottom);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(dp(64), dp(34));
+        slp.leftMargin = dp(10);
+        metrics.addView(signOne, slp);
+
+        if (stat != null && stat.length > 4 && stat[4] != null
+                && !stat[4].isEmpty() && !"0".equals(stat[4])) {
+            TextView reward = textView("本次签到  +" + stat[4] + " 额度", 11, 0xFF067647);
+            reward.setPadding(dp(10), dp(5), dp(10), dp(5));
+            reward.setBackground(roundedBg(0xFFECFDF3, 8));
+            LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            rp.topMargin = dp(6);
+            card.addView(reward, rp);
+        }
+
         return card;
     }
 
@@ -1840,11 +1844,11 @@ public class MainActivity extends Activity {
         LinearLayout metrics = new LinearLayout(this);
         metrics.setOrientation(LinearLayout.HORIZONTAL);
         metrics.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        metrics.setPadding(dp(14), dp(12), dp(14), dp(12));
+        metrics.setPadding(dp(12), dp(9), dp(12), dp(9));
         metrics.setBackground(roundedBg(0xFFF7F9FC, 12));
         LinearLayout.LayoutParams metricParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        metricParams.topMargin = dp(14);
+        metricParams.topMargin = dp(10);
         card.addView(metrics, metricParams);
         boolean unavailable = st == null || "-1".equals(st[2]);
         LinearLayout pointsBox = new LinearLayout(this);
@@ -1852,7 +1856,7 @@ public class MainActivity extends Activity {
         // 「可用积分」= billing 池里的实时余额（TotalCredits），点一下看账本明细（月初会重置周期额度）
         TextView pointsLabel = textView("可用积分", 11, 0xFF667085);
         pointsBox.addView(pointsLabel);
-        TextView points = textView(unavailable ? "—" : st[0], 23, 0xFF175CD3);
+        TextView points = textView(unavailable ? "—" : st[0], 20, 0xFF175CD3);
         points.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         points.setPadding(0, dp(4), 0, 0);
         pointsBox.addView(points);
@@ -1871,35 +1875,40 @@ public class MainActivity extends Activity {
         todayBox.setGravity(android.view.Gravity.END);
         // 签到活动的当日积分，和上方「可用积分」不是一个账本，名字必须区分开
         todayBox.addView(textView("今日签到", 11, 0xFF667085));
-        TextView today = textView(unavailable ? "—" : "+" + st[1], 18, 0xFF067647);
+        TextView today = textView(unavailable ? "—" : "+" + st[1], 16, 0xFF067647);
         today.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         today.setGravity(android.view.Gravity.END);
         today.setPadding(0, dp(6), 0, 0);
         todayBox.addView(today);
         metrics.addView(todayBox);
-        TextView update = textView(st == null ? "正在获取最新状态" : st[3], 11, 0xFF98A2B3);
+        // 两行小字合成一行，卡片更扁（更新 14:22 · 累计 1800 分 · 连登 18 天）
+        String meta;
+        if (st == null) {
+            meta = "正在获取最新状态";
+        } else if (st.length > 5) {
+            meta = st[3] + " · 累计 " + st[5] + " 分 · 连登 " + st[4] + " 天";
+        } else {
+            meta = st[3];
+        }
+        TextView update = textView(meta, 11, 0xFF98A2B3);
+        update.setSingleLine(true);
+        update.setEllipsize(android.text.TextUtils.TruncateAt.END);
         update.setPadding(dp(2), dp(8), 0, 0);
         card.addView(update);
-        if (st != null && st.length > 5) {
-            TextView ledgers = textView("签到活动累计 " + st[5] + " 分 · 连登 " + st[4] + " 天（与可用积分分开记账）",
-                    11, 0xFF98A2B3);
-            ledgers.setPadding(dp(2), dp(2), 0, 0);
-            card.addView(ledgers);
-        }
 
         // 两个任务的小标签并排：签到 / ✈ 旅行（和参考图里那排任务角标一样）
         LinearLayout chips = new LinearLayout(this);
         chips.setOrientation(LinearLayout.HORIZONTAL);
-        chips.setPadding(0, dp(12), 0, dp(2));
+        chips.setPadding(0, dp(8), 0, dp(2));
 
         boolean signed = st != null && "1".equals(st[2]);
-        chips.addView(pill(signed ? "✓ 签到" : "签到",
+        chips.addView(pill(signed ? "✓签到" : "签到",
                 signed ? 0xFF1E9E58 : 0xFF8A8F98,
                 signed ? 0xFFE8F6EE : 0xFFF2F3F5));
 
         String[] tv = travelCache.get(uid);
         boolean travelOn = tv != null && ("traveling".equals(tv[0]) || "arrived".equals(tv[0]));
-        String tLabel = (tv == null) ? "🛫 旅行" : ("🛫 " + tv[1]);
+        String tLabel = (tv == null) ? "🛫旅行" : ("🛫" + tv[1]);
         TextView travelPill = pill(tLabel,
                 travelOn ? 0xFF1E9E58 : 0xFF8A8F98,
                 travelOn ? 0xFFE8F6EE : 0xFFF2F3F5);
@@ -1944,11 +1953,13 @@ public class MainActivity extends Activity {
         });
         chips.addView(flame);
 
+
+
         // 火焰右边：盲盒能量 / 抽奖次数。点一下或长按都弹明细（长按为主，点也兼容）
         int[] gc = growthCache.get(uid);
         boolean boxReady = gc != null && gc[1] > 0 && gc[0] >= gc[1];
         // 一行放五个角标，字数越少越好认：🎁 能量/单价、🎰 次数，明细靠点按/长按
-        String boxLabel = (gc == null) ? "🎁 —" : ("🎁 " + gc[0] + "/" + gc[1]);
+        String boxLabel = (gc == null) ? "🎁—" : ("🎁" + gc[0] + "/" + gc[1]);
         TextView boxPill = pill(boxLabel,
                 boxReady ? 0xFF1E9E58 : 0xFF8A8F98,
                 boxReady ? 0xFFE8F6EE : 0xFFF2F3F5);
@@ -1974,7 +1985,7 @@ public class MainActivity extends Activity {
         chips.addView(boxPill);
 
         boolean lotReady = gc != null && gc[2] > 0;
-        String lotLabel = (gc == null) ? "🎰 —" : ("🎰 " + gc[2]);
+        String lotLabel = (gc == null) ? "🎰—" : ("🎰" + gc[2]);
         TextView lotPill = pill(lotLabel,
                 lotReady ? 0xFF1E9E58 : 0xFF8A8F98,
                 lotReady ? 0xFFE8F6EE : 0xFFF2F3F5);
@@ -2000,7 +2011,7 @@ public class MainActivity extends Activity {
         chips.addView(lotPill);
 
         // 活跃上报条数：整轮最慢的一步就是它（每条之间隔 800ms），点这里直接改
-        TextView cntPill = pill("📊 " + cfg.reportCount() + " 条",
+        TextView cntPill = pill("📊" + cfg.reportCount() + "条",
                 0xFF8A8F98, 0xFFF2F3F5);
         cntPill.setSingleLine(true);
         cntPill.setPadding(dp(8), dp(5), dp(8), dp(5));
@@ -3964,3 +3975,9 @@ public class MainActivity extends Activity {
         }
     }
 }
+
+
+
+
+
+
