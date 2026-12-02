@@ -29,8 +29,9 @@ import java.util.Map;
 public final class ActivityModule implements Module {
 
     private static final int TIMEOUT = 20000;
-    /** 同一账号内两条上报之间的间隔（与桌面端 ACTIVITY_REPORT_GAP 一致）。 */
-    private static final long GAP_MS = 1500L;
+    /** 同一账号内两条上报之间的间隔。桌面端是 1500ms，这里压到 800ms：
+     *  实测 10 条要 15.9s（1.5s 间隔占 85%），800ms 后单账号约 9s，节奏仍低于 1.25 条/秒。 */
+    private static final long GAP_MS = 800L;
 
     @Override
     public String id() {
@@ -62,13 +63,53 @@ public final class ActivityModule implements Module {
         StringBuilder err = new StringBuilder();
         JSONArray updated = new JSONArray();
 
-        for (int i = 0; i < arr.length(); i++) {
+        // 账号之间互不影响：并发跑。上报本身有间隔节奏，串行时 2 个账号就是 2 倍墙钟
+        final int n = arr.length();
+        final WorkBuddyAccount[] accs = new WorkBuddyAccount[n];
+        for (int i = 0; i < n; i++) {
             JSONObject o = arr.optJSONObject(i);
-            if (o == null) {
-                continue;   // 坏条目原样保留在下面
+            accs[i] = o == null ? null : WorkBuddyAccount.from(o);
+        }
+        final R[] res = new R[n];
+        final String[] redeemOf = new String[n];
+        final Throwable[] redeemErr = new Throwable[n];
+        Thread[] ts = new Thread[n];
+        for (int i = 0; i < n; i++) {
+            final int idx = i;
+            ts[i] = new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    WorkBuddyAccount a = accs[idx];
+                    if (a == null) {
+                        return;
+                    }
+                    res[idx] = runOne(a, count);
+                    // 自动兑换：门槛就是连登天数，跟活跃同一本账，所以挂在这里做
+                    try {
+                        String rd = WorkBuddyGrowth.redeemIfAvailable(a);
+                        if (rd != null && rd.length() > 0) {
+                            redeemOf[idx] = rd;
+                        }
+                    } catch (Throwable e) {
+                        redeemErr[idx] = e;
+                    }
+                }
+            }, "wb-active-" + i);
+            ts[i].start();
+        }
+        for (Thread t : ts) {
+            try {
+                t.join();
+            } catch (InterruptedException ignored) {
             }
-            WorkBuddyAccount a = WorkBuddyAccount.from(o);
-            R r = runOne(a, count);
+        }
+
+        for (int i = 0; i < n; i++) {
+            WorkBuddyAccount a = accs[i];
+            if (a == null || res[i] == null) {
+                continue;
+            }
+            R r = res[i];
             sentTotal += r.sent;
             if (r.sent > 0) {
                 okCount++;
@@ -78,17 +119,15 @@ public final class ActivityModule implements Module {
                 }
                 streaks.append(r.streak);
             }
-            // 自动兑换：门槛就是连登天数，跟活跃同一本账，所以挂在这里做
-            try {
-                String rd = WorkBuddyGrowth.redeemIfAvailable(a);
-                if (rd != null && rd.length() > 0) {
-                    if (redeems.length() > 0) {
-                        redeems.append('；');
-                    }
-                    redeems.append(rd);
+            if (redeemOf[i] != null) {
+                if (redeems.length() > 0) {
+                    redeems.append('；');
                 }
-            } catch (Throwable e) {
-                String m = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+                redeems.append(redeemOf[i]);
+            }
+            if (redeemErr[i] != null) {
+                String m = redeemErr[i].getMessage() == null
+                        ? redeemErr[i].getClass().getSimpleName() : redeemErr[i].getMessage();
                 if (err.length() > 0) {
                     err.append("；");
                 }

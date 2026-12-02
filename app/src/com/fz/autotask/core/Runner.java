@@ -52,6 +52,9 @@ public final class Runner {
         int okCount = 0;
         int failCount = 0;
 
+        // 模块之间互不依赖（WorkBuddy 走 HTTP、豆包走 WebView），并发跑：
+        // 以前串行时首页「一键签到」= 两个模块耗时相加，现在取最慢的那个
+        java.util.List<Module> runnable = new ArrayList<Module>();
         for (Module m : ModuleRegistry.all()) {
             // 模块页已不再提供开关，除示例模块外一律执行；该模块自己有账号才会真正签到
             if ("demo".equals(m.id())) {
@@ -64,25 +67,68 @@ public final class Runner {
             if ("workbuddy-travel".equals(m.id()) || "workbuddy-activity".equals(m.id())) {
                 continue;
             }
-            try {
-                String r = m.run(cfg);
-                // 模块内部把单账号异常吞进返回值（如 "0/2 账号…"），这种也算失败，
-                // 否则全账号网络失败会被当成成功登记 doneSlot，补跑机制就失效了
-                boolean failed = r != null && isModuleFailed(r);
-                // 每行带 ✓/✗：模块多了以后通知里一眼看出谁成功谁失败
-                lines.add((failed ? "✗ " : "✓ ") + m.name() + "：" + (r == null ? "完成" : r));
-                if (failed) {
-                    failCount++;
-                    Log.w(TAG, "module " + m.id() + " reported failure: " + r);
-                } else {
-                    okCount++;
+            runnable.add(m);
+        }
+
+        final String[] out = new String[runnable.size()];
+        final boolean[] failed = new boolean[runnable.size()];
+        final long[] dur = new long[runnable.size()];
+        final long tRun = System.currentTimeMillis();
+        java.util.concurrent.ExecutorService pool =
+                java.util.concurrent.Executors.newFixedThreadPool(Math.min(3, Math.max(1, runnable.size())));
+        java.util.List<java.util.concurrent.Future<?>> futures = new ArrayList<java.util.concurrent.Future<?>>();
+        for (int i = 0; i < runnable.size(); i++) {
+            final int idx = i;
+            final Module m = runnable.get(i);
+            futures.add(pool.submit(new Runnable() {
+                @Override
+                public void run() {
+                    long t = System.currentTimeMillis();
+                    try {
+                        String r = m.run(cfg);
+                        // 模块内部把单账号异常吞进返回值（如 "0/2 账号…"），这种也算失败，
+                        // 否则全账号网络失败会被当成成功登记 doneSlot，补跑机制就失效了
+                        boolean bad = r != null && isModuleFailed(r);
+                        // 每行带 ✓/✗：模块多了以后通知里一眼看出谁成功谁失败
+                        out[idx] = (bad ? "✗ " : "✓ ") + m.name() + "：" + (r == null ? "完成" : r);
+                        failed[idx] = bad;
+                        if (bad) {
+                            Log.w(TAG, "module " + m.id() + " reported failure: " + r);
+                        }
+                    } catch (Throwable e) {
+                        out[idx] = "✗ " + m.name() + "：失败 - " + shortMsg(e);
+                        failed[idx] = true;
+                        Log.w(TAG, "module " + m.id() + " failed", e);
+                    }
+                    dur[idx] = System.currentTimeMillis() - t;
+                    Log.i(TAG, "perf module " + m.id() + " " + dur[idx] + "ms");
                 }
-            } catch (Throwable e) {
-                lines.add("✗ " + m.name() + "：失败 - " + shortMsg(e));
-                failCount++;
-                Log.w(TAG, "module " + m.id() + " failed", e);
+            }));
+        }
+        for (java.util.concurrent.Future<?> f : futures) {
+            try {
+                f.get();
+            } catch (Exception ignored) {
             }
         }
+        pool.shutdown();
+
+        for (int i = 0; i < runnable.size(); i++) {
+            if (out[i] == null) {
+                out[i] = "✗ " + runnable.get(i).name() + "：失败 - 未返回结果";
+                failed[i] = true;
+            }
+            lines.add(out[i]);
+            if (failed[i]) {
+                failCount++;
+            } else {
+                okCount++;
+            }
+        }
+        Log.i(TAG, "perf runModules 总耗时 " + (System.currentTimeMillis() - tRun) + "ms / "
+                + runnable.size() + " 个模块");
+        perfLog(ctx, "runModules 总=" + (System.currentTimeMillis() - tRun) + "ms "
+                + runnable.size() + "模块 " + durations(runnable, dur));
 
         if (lines.isEmpty()) {
             lines.add("没有启用任何模块");
@@ -174,8 +220,7 @@ public final class Runner {
         AlarmScheduler.scheduleTravel(ctx, when);
     }
     /** 标题里列出失败的模块名，如「WorkBuddy、活跃」，一眼知道谁出问题。 */
-    private static String failedNames(java.util.List<String> lines) {
-        StringBuilder sb = new StringBuilder();
+    private static String failedNames(java.util.List<String> lines) {        StringBuilder sb = new StringBuilder();
         for (String s : lines) {
             if (!s.startsWith("✗")) {
                 continue;
@@ -237,5 +282,44 @@ public final class Runner {
             s = e.getClass().getSimpleName();
         }
         return s.length() > 120 ? s.substring(0, 120) + "…" : s;
+    }
+
+    /** 各模块耗时拼成一句，如 "WorkBuddy=9032ms 豆包=4211ms"。 */
+    private static String durations(java.util.List<Module> mods, long[] dur) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < mods.size() && i < dur.length; i++) {
+            if (sb.length() > 0) {
+                sb.append(' ');
+            }
+            sb.append(mods.get(i).name()).append('=').append(dur[i]).append("ms");
+        }
+        return sb.toString();
+    }
+
+    /** 性能打点写 perf.log（adb 可直接 pull，不受 logcat 缓冲被厂商日志刷掉的影响）。 */
+    private static void perfLog(Context ctx, String s) {
+        try {
+            java.io.File dir = ctx.getExternalFilesDir(null);
+            if (dir == null) {
+                return;
+            }
+            if (!dir.exists()) {
+                dir.mkdirs();
+            }
+            java.io.File f = new java.io.File(dir, "perf.log");
+            if (f.length() > 200000) {
+                f.delete();
+            }
+            java.io.FileOutputStream out = new java.io.FileOutputStream(f, true);
+            try {
+                String line = new java.text.SimpleDateFormat("MM-dd HH:mm:ss",
+                        Locale.CHINA).format(new Date()) + " " + s + "\n";
+                out.write(line.getBytes("UTF-8"));
+                out.flush();
+            } finally {
+                out.close();
+            }
+        } catch (Throwable ignored) {
+        }
     }
 }

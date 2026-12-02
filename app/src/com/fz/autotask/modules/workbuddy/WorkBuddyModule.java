@@ -100,35 +100,75 @@ public final class WorkBuddyModule implements Module {
             sb.append("，失败：").append(err);
         }
 
-        // 旅行是同一模块的子任务：一起跑、合成一行，通知里不出现「两个模块」
-        try {
-            String tr = new TravelModule().run(cfg);
-            if (tr != null && tr.length() > 0) {
-                sb.append("；旅行：").append(tr);
+        // 旅行 / 活跃 / 成长是同一模块的子任务：并发跑，合成一行，通知里不出现「两个模块」。
+        // 三者互不依赖（旅行看旅行状态、活跃发上报、成长看连登/能量），串行只是白白相加耗时。
+        final Config fcfg = cfg;
+        final String[] subOut = new String[3];
+        Thread[] subs = new Thread[3];
+        subs[0] = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    subOut[0] = new TravelModule().run(fcfg);
+                } catch (Throwable e) {
+                    subOut[0] = "ERR " + msg(e);
+                }
             }
-        } catch (Throwable e) {
-            sb.append("；旅行失败：").append(e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
+        }, "wb-sub-travel");
+        subs[1] = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    subOut[1] = new ActivityModule().run(fcfg);
+                } catch (Throwable e) {
+                    subOut[1] = "ERR " + msg(e);
+                }
+            }
+        }, "wb-sub-active");
+        subs[2] = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    subOut[2] = new GrowthModule().run(fcfg);
+                } catch (Throwable e) {
+                    subOut[2] = "ERR " + msg(e);
+                }
+            }
+        }, "wb-sub-growth");
+        for (Thread t : subs) {
+            t.start();
+        }
+        for (Thread t : subs) {
+            try {
+                t.join();
+            } catch (InterruptedException ignored) {
+            }
         }
 
-        // 活跃上报同样是子任务（点亮活跃地图），跟签到/旅行合成一行
-        try {
-            String ac = new ActivityModule().run(cfg);
-            if (ac != null && ac.length() > 0) {
-                sb.append("；活跃：").append(ac);
+        sb.append(subLine("旅行", subOut[0]));
+        sb.append(subLine("活跃", subOut[1]));
+        if (subOut[2] != null && !subOut[2].isEmpty()) {
+            if (subOut[2].startsWith("ERR ")) {
+                sb.append("；成长失败：").append(subOut[2].substring(4));
+            } else {
+                sb.append("；").append(subOut[2]);
             }
-        } catch (Throwable e) {
-            sb.append("；活跃失败：").append(e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
-        }
-
-        // 成长计划：兑换档位 / 开盲盒 / 抽奖 / 任务领奖，条件够了才动
-        try {
-            String gr = new GrowthModule().run(cfg);
-            if (gr != null && gr.length() > 0) {
-                sb.append("；").append(gr);
-            }
-        } catch (Throwable e) {
-            sb.append("；成长失败：").append(e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
         }
         return sb.toString();
+    }
+
+    private static String msg(Throwable e) {
+        return e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+    }
+
+    /** "；旅行：xxx" / "；旅行失败：xxx"，空结果不追加。 */
+    private static String subLine(String name, String v) {
+        if (v == null || v.isEmpty()) {
+            return "";
+        }
+        if (v.startsWith("ERR ")) {
+            return "；" + name + "失败：" + v.substring(4);
+        }
+        return "；" + name + "：" + v;
     }
 }

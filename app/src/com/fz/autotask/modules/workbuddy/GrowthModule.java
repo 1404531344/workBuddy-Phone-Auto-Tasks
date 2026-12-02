@@ -35,27 +35,61 @@ public final class GrowthModule implements Module {
         int okCount = 0;
         int failCount = 0;
 
-        for (int i = 0; i < arr.length(); i++) {
+        // 账号并发：每个账号的兑换/盲盒/抽奖互不依赖
+        final int n = arr.length();
+        final WorkBuddyAccount[] accs = new WorkBuddyAccount[n];
+        for (int i = 0; i < n; i++) {
             JSONObject o = arr.optJSONObject(i);
-            if (o == null) {
+            accs[i] = o == null ? null : WorkBuddyAccount.from(o);
+        }
+        final String[] lineOf = new String[n];
+        Thread[] ts = new Thread[n];
+        for (int i = 0; i < n; i++) {
+            final int idx = i;
+            ts[i] = new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    WorkBuddyAccount a = accs[idx];
+                    if (a == null) {
+                        return;
+                    }
+                    String line;
+                    try {
+                        if (WorkBuddyClient.needRefresh(a)) {
+                            WorkBuddyClient.refresh(a);
+                        }
+                        line = WorkBuddyGrowth.run(a);
+                        // run() 内部吞异常，鉴权失效表现为摘要里出现「未授权」：刷新 token 再跑一次
+                        if (line.contains("未授权")) {
+                            WorkBuddyClient.refresh(a);
+                            line = WorkBuddyGrowth.run(a);
+                        }
+                    } catch (Throwable e) {
+                        line = "失败 - " + (e.getMessage() == null
+                                ? e.getClass().getSimpleName() : e.getMessage());
+                    }
+                    lineOf[idx] = line;
+                }
+            }, "wb-growth-" + i);
+            ts[i].start();
+        }
+        for (Thread t : ts) {
+            try {
+                t.join();
+            } catch (InterruptedException ignored) {
+            }
+        }
+
+        for (int i = 0; i < n; i++) {
+            WorkBuddyAccount a = accs[i];
+            if (a == null) {
                 continue;
             }
-            WorkBuddyAccount a = WorkBuddyAccount.from(o);
-            String line;
-            try {
-                if (WorkBuddyClient.needRefresh(a)) {
-                    WorkBuddyClient.refresh(a);
-                }
-                line = WorkBuddyGrowth.run(a);
-                // run() 内部吞异常，鉴权失效表现为摘要里出现「未授权」：刷新 token 再跑一次
-                if (line.contains("未授权")) {
-                    WorkBuddyClient.refresh(a);
-                    line = WorkBuddyGrowth.run(a);
-                }
-                okCount++;
-            } catch (Throwable e) {
+            String line = lineOf[i] == null ? "失败 - 未返回结果" : lineOf[i];
+            if (line.startsWith("失败")) {
                 failCount++;
-                line = "失败 - " + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
+            } else {
+                okCount++;
             }
             if (out.length() > 0) {
                 out.append(" | ");

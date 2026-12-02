@@ -61,13 +61,40 @@ public final class TravelModule implements Module {
         StringBuilder err = new StringBuilder();
         JSONArray updated = new JSONArray();
 
-        for (int i = 0; i < arr.length(); i++) {
+        // 账号之间彼此独立，并发跑（以前串行，2 个账号就是 2 倍耗时）
+        final int n = arr.length();
+        final WorkBuddyAccount[] accs = new WorkBuddyAccount[n];
+        for (int i = 0; i < n; i++) {
             JSONObject o = arr.optJSONObject(i);
-            if (o == null) {
+            accs[i] = o == null ? null : WorkBuddyAccount.from(o);
+        }
+        final R[] res = new R[n];
+        Thread[] ts = new Thread[n];
+        for (int i = 0; i < n; i++) {
+            final int idx = i;
+            ts[i] = new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    if (accs[idx] != null) {
+                        res[idx] = runOne(accs[idx]);
+                    }
+                }
+            }, "wb-travel-" + i);
+            ts[i].start();
+        }
+        for (Thread t : ts) {
+            try {
+                t.join();
+            } catch (InterruptedException ignored) {
+            }
+        }
+
+        for (int i = 0; i < n; i++) {
+            if (accs[i] == null || res[i] == null) {
                 continue;
             }
-            WorkBuddyAccount a = WorkBuddyAccount.from(o);
-            R r = runOne(a);
+            WorkBuddyAccount a = accs[i];
+            R r = res[i];
             if (r.ok) {
                 done++;
             }

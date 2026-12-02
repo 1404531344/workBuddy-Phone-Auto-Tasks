@@ -1954,6 +1954,30 @@ public class MainActivity extends Activity {
         });
         chips.addView(lotPill);
 
+        // 活跃上报条数：整轮最慢的一步就是它（每条之间隔 800ms），点这里直接改
+        TextView cntPill = pill("📊 " + cfg.reportCount() + " 条",
+                0xFF8A8F98, 0xFFF2F3F5);
+        cntPill.setSingleLine(true);
+        cntPill.setPadding(dp(8), dp(5), dp(8), dp(5));
+        LinearLayout.LayoutParams cntLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        cntLp.leftMargin = dp(6);
+        cntPill.setLayoutParams(cntLp);
+        cntPill.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                pickReportCount();
+            }
+        });
+        cntPill.setOnLongClickListener(new View.OnLongClickListener() {
+            @Override
+            public boolean onLongClick(View v) {
+                pickReportCount();
+                return true;
+            }
+        });
+        chips.addView(cntPill);
+
         card.addView(chips);
 
 
@@ -1978,6 +2002,79 @@ public class MainActivity extends Activity {
     }
 
     /** 一键签到：对当前所有账号立刻执行一次签到 */
+    /** 单账号「签到 + 旅行 + 活跃」的结果，给一键签到并发收口用。 */
+    private static final class AcctRun {
+        String line = "";
+        int okSign, okTravel, okActive;
+        long nextAt;
+    }
+
+    /** 跑一个账号的三件事，返回一行明细。每个线程一个账号，别共享可变状态。 */
+    private AcctRun runAccountOnce(com.fz.autotask.modules.workbuddy.WorkBuddyAccount a) {
+        AcctRun out = new AcctRun();
+        String nm = (a.label == null || a.label.isEmpty()) ? a.uid : a.label;
+        long ta = System.currentTimeMillis();
+
+        // 1) 签到
+        String signRes;
+        try {
+            if (com.fz.autotask.modules.workbuddy.WorkBuddyClient.needRefresh(a)) {
+                com.fz.autotask.modules.workbuddy.WorkBuddyClient.refresh(a);
+            }
+            signRes = com.fz.autotask.modules.workbuddy.WorkBuddyClient.checkin(a);
+            out.okSign = 1;
+        } catch (com.fz.autotask.modules.workbuddy.WorkBuddyClient.Unauthorized ue) {
+            signRes = "登录过期，请重新添加账号";
+        } catch (Exception e) {
+            signRes = "失败：" + (e.getMessage() == null
+                    ? e.getClass().getSimpleName() : e.getMessage());
+        }
+
+        // 2) 旅行：到点领奖 / 未派出就出发
+        long tb = System.currentTimeMillis();
+        com.fz.autotask.modules.workbuddy.TravelModule.R tr =
+                com.fz.autotask.modules.workbuddy.TravelModule.runOne(a);
+        String travelRes;
+        if (!tr.err.isEmpty()) {
+            travelRes = "失败：" + tr.err;
+        } else if (tr.claimed > 0) {
+            travelRes = "领到 +" + tr.claimed + (tr.departed ? "，已再派出" : "");
+            out.okTravel = 1;
+        } else if (tr.departed) {
+            travelRes = "已派出";
+            out.okTravel = 1;
+        } else if (tr.waiting) {
+            travelRes = "旅行中（" + com.fz.autotask.modules.workbuddy.WorkBuddyTravel
+                    .fmtArrive(tr.arriveAt) + " 到）";
+            out.okTravel = 1;
+        } else {
+            travelRes = "今日已派完";
+            out.okTravel = 1;
+        }
+        out.nextAt = tr.nextAt;
+
+        // 3) 活跃：连发上报，点亮活跃地图
+        long tc = System.currentTimeMillis();
+        com.fz.autotask.modules.workbuddy.ActivityModule.R ar =
+                com.fz.autotask.modules.workbuddy.ActivityModule.runOne(a, cfg.reportCount());
+        long td = System.currentTimeMillis();
+        dbg("perf " + nm + " 签到=" + (tb - ta) + "ms 旅行=" + (tc - tb)
+                + "ms 活跃=" + (td - tc) + "ms");
+        String actRes;
+        if (!ar.err.isEmpty()) {
+            actRes = "失败：" + ar.err;
+        } else {
+            actRes = "上报 " + ar.sent + " 条";
+            if (ar.streak > 0) {
+                actRes += "，连登 " + ar.streak + " 天";
+            }
+            out.okActive = 1;
+        }
+
+        out.line = nm + " → 签到 " + signRes + " · 旅行 " + travelRes + " · 活跃 " + actRes;
+        return out;
+    }
+
     private void signAllNow() {
         final java.util.ArrayList<com.fz.autotask.modules.workbuddy.WorkBuddyAccount> list =
                 new java.util.ArrayList<>();
@@ -2017,74 +2114,58 @@ public class MainActivity extends Activity {
             @Override
             public void run() {
                 final StringBuilder detail = new StringBuilder();
-                int signed = 0, traveled = 0, active = 0;
                 long nextTravelAt = 0;
-                final java.util.LinkedHashMap<String, org.json.JSONObject> fresh =
-                        new java.util.LinkedHashMap<>();
-                for (com.fz.autotask.modules.workbuddy.WorkBuddyAccount a : list) {
-                    String nm = (a.label == null || a.label.isEmpty()) ? a.uid : a.label;
-
-                    // 1) 签到
-                    String signRes;
+                final long t0 = System.currentTimeMillis();
+                // 账号之间互不影响，并发跑：墙钟从「账号数 × 单账号耗时」变成「最慢那个账号」
+                final java.util.Map<String, AcctRun> done =
+                        new java.util.concurrent.ConcurrentHashMap<>();
+                final java.util.Map<String, org.json.JSONObject> fresh =
+                        new java.util.concurrent.ConcurrentHashMap<>();
+                java.util.concurrent.ExecutorService pool =
+                        java.util.concurrent.Executors.newFixedThreadPool(Math.min(3, list.size()));
+                java.util.List<java.util.concurrent.Future<?>> futures = new java.util.ArrayList<>();
+                for (final com.fz.autotask.modules.workbuddy.WorkBuddyAccount a : list) {
+                    futures.add(pool.submit(new Runnable() {
+                        @Override
+                        public void run() {
+                            AcctRun r;
+                            try {
+                                r = runAccountOnce(a);
+                            } catch (Throwable t) {
+                                r = new AcctRun();
+                                r.line = (a.label == null || a.label.isEmpty() ? a.uid : a.label)
+                                        + " → 失败：" + (t.getMessage() == null
+                                        ? t.getClass().getSimpleName() : t.getMessage());
+                            }
+                            done.put(a.uid, r);
+                            fresh.put(a.uid, a.toJson());
+                        }
+                    }));
+                }
+                for (java.util.concurrent.Future<?> f : futures) {
                     try {
-                        if (com.fz.autotask.modules.workbuddy.WorkBuddyClient.needRefresh(a)) {
-                            com.fz.autotask.modules.workbuddy.WorkBuddyClient.refresh(a);
-                        }
-                        signRes = com.fz.autotask.modules.workbuddy.WorkBuddyClient.checkin(a);
-                        signed++;
-                    } catch (com.fz.autotask.modules.workbuddy.WorkBuddyClient.Unauthorized ue) {
-                        signRes = "登录过期，请重新添加账号";
-                    } catch (Exception e) {
-                        signRes = "失败：" + (e.getMessage() == null
-                                ? e.getClass().getSimpleName() : e.getMessage());
+                        f.get();
+                    } catch (Exception ignored) {
                     }
+                }
+                pool.shutdown();
 
-                    // 2) 旅行：到点领奖 / 未派出就出发
-                    com.fz.autotask.modules.workbuddy.TravelModule.R tr =
-                            com.fz.autotask.modules.workbuddy.TravelModule.runOne(a);
-                    String travelRes;
-                    if (!tr.err.isEmpty()) {
-                        travelRes = "失败：" + tr.err;
-                    } else if (tr.claimed > 0) {
-                        travelRes = "领到 +" + tr.claimed + (tr.departed ? "，已再派出" : "");
-                        traveled++;
-                    } else if (tr.departed) {
-                        travelRes = "已派出";
-                        traveled++;
-                    } else if (tr.waiting) {
-                        travelRes = "旅行中（" + com.fz.autotask.modules.workbuddy.WorkBuddyTravel
-                                .fmtArrive(tr.arriveAt) + " 到）";
-                        traveled++;
-                    } else {
-                        travelRes = "今日已派完";
-                        traveled++;
+                int signed = 0, traveled = 0, active = 0;
+                for (com.fz.autotask.modules.workbuddy.WorkBuddyAccount a : list) {
+                    AcctRun r = done.get(a.uid);
+                    if (r == null) {
+                        continue;
                     }
-                    if (tr.nextAt > 0 && (nextTravelAt == 0 || tr.nextAt < nextTravelAt)) {
-                        nextTravelAt = tr.nextAt;
+                    detail.append(r.line).append('\n');
+                    signed += r.okSign;
+                    traveled += r.okTravel;
+                    active += r.okActive;
+                    if (r.nextAt > 0 && (nextTravelAt == 0 || r.nextAt < nextTravelAt)) {
+                        nextTravelAt = r.nextAt;
                     }
-
-                    // 3) 活跃：连发上报，点亮活跃地图
-                    com.fz.autotask.modules.workbuddy.ActivityModule.R ar =
-                            com.fz.autotask.modules.workbuddy.ActivityModule.runOne(a, cfg.reportCount());
-                    String actRes;
-                    if (!ar.err.isEmpty()) {
-                        actRes = "失败：" + ar.err;
-                    } else {
-                        actRes = "上报 " + ar.sent + " 条";
-                        if (ar.streak > 0) {
-                            actRes += "，连登 " + ar.streak + " 天";
-                        }
-                        active++;
-                    }
-
-                    detail.append(nm).append(" → 签到 ").append(signRes)
-                            .append(" · 旅行 ").append(travelRes)
-                            .append(" · 活跃 ").append(actRes).append("\n");
-
-                    // 用刷新后的 token 覆盖同 uid 的旧条目，其它账号原样保留
-                    fresh.put(a.uid, a.toJson());
                 }
                 // 单次合并：读一遍当前账号，按 uid 覆盖，顺手去掉历史遗留的重复条目
+                dbg("perf 总耗时=" + (System.currentTimeMillis() - t0) + "ms 账号数=" + list.size());
                 org.json.JSONArray cur = cfg.wbAccounts();
                 org.json.JSONArray out = new org.json.JSONArray();
                 java.util.Set<String> seen = new java.util.HashSet<>();
@@ -2686,7 +2767,22 @@ public class MainActivity extends Activity {
             card.addView(chips);
         } else if ("workbuddy-activity".equals(m.id())) {
             // 活跃模块跟签到/旅行无关，别套那两颗角标，免得看着像「已签到」
-            chips.addView(pill("📊 每次上报 " + cfg.reportCount() + " 条", 0xFF8A8F98, 0xFFF2F3F5));
+            TextView mCount = pill("📊 每次上报 " + cfg.reportCount() + " 条", 0xFF8A8F98, 0xFFF2F3F5);
+            // 活跃上报是整轮里最慢的一步（每条之间要隔一会儿防风控），条数让人自己选
+            mCount.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    pickReportCount();
+                }
+            });
+            mCount.setOnLongClickListener(new View.OnLongClickListener() {
+                @Override
+                public boolean onLongClick(View v) {
+                    pickReportCount();
+                    return true;
+                }
+            });
+            chips.addView(mCount);
             card.addView(chips);
         } else {
             int total = 0, signed = 0, traveling = 0, loaded = 0;
@@ -2832,9 +2928,42 @@ public class MainActivity extends Activity {
 
     /** 添加模块（目前只有 WorkBuddy 一个） */
     /** 首页当前显示的模块 id（排除 demo / 旅行子模块 / 被删除的） */
+    /** 选「每次活跃上报几条」。这条数直接决定一键签到要等多久：每条之间隔 800ms 防风控。 */
+    private void pickReportCount() {
+        final int[] vals = {3, 5, 10};
+        String[] items = new String[]{
+                "3 条 · 最快（每个账号约 3 秒）",
+                "5 条 · 推荐（每个账号约 5 秒）",
+                "10 条 · 最全（每个账号约 9 秒）"
+        };
+        int cur = cfg.reportCount();
+        int checked = 0;
+        for (int i = 0; i < vals.length; i++) {
+            if (vals[i] == cur) {
+                checked = i;
+            }
+        }
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("活跃上报条数（现在 " + cur + " 条）")
+                .setSingleChoiceItems(items, checked, new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface d, int which) {
+                        cfg.setReportCount(vals[which]);
+                        d.dismiss();
+                        toast("已设为每次上报 " + vals[which] + " 条");
+                        if (onHome) {
+                            refreshingHome = true;
+                            showHome();
+                            refreshingHome = false;
+                        }
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
     /** 旅行 / 活跃是 WorkBuddy 模块的子任务，不出现在首页模块列表里。 */
-    private static boolean isSubModule(String id) {
-        return "workbuddy-travel".equals(id) || "workbuddy-activity".equals(id);
+    private static boolean isSubModule(String id) {        return "workbuddy-travel".equals(id) || "workbuddy-activity".equals(id);
     }
 
     /** 火焰满格基准 = 账号数 × 当月天数（2 个号就是 60 天）。 */
