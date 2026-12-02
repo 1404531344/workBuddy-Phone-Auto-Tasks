@@ -468,16 +468,66 @@ public final class Config {
 
     // ---------- 豆包账号（登录 Cookie） ----------
 
-    /** 豆包账号数组，每项 {name, cookie}；没有返回空数组。 */
+    /**
+     * 豆包账号数组，每项 {name, cookie}；没有返回空数组。
+     *
+     * 同一个 sessionid 只保留一条（取最后写入的那条，它的 cookie 最新）。
+     * 之前「重新登录同一个账号」是直接 append，列表里就会出现两个一模一样的名字，
+     * 签到也白跑两遍；这里读的时候顺手去重并落盘，历史脏数据自己会消掉。
+     */
     public JSONArray doubaoAccounts() {
+        JSONArray arr;
         try {
-            return new JSONArray(sp.getString(K_DOUBAO_ACCOUNTS, "[]"));
+            arr = new JSONArray(sp.getString(K_DOUBAO_ACCOUNTS, "[]"));
         } catch (Exception e) {
             return new JSONArray();
         }
+        JSONArray out = dedupeDoubao(arr);
+        if (out.length() != arr.length()) {
+            sp.edit().putString(K_DOUBAO_ACCOUNTS, out.toString()).apply();
+        }
+        return out;
     }
 
     public void saveDoubaoAccounts(JSONArray arr) {
-        sp.edit().putString(K_DOUBAO_ACCOUNTS, arr == null ? "[]" : arr.toString()).apply();
+        JSONArray out = dedupeDoubao(arr);
+        sp.edit().putString(K_DOUBAO_ACCOUNTS, out.toString()).apply();
+    }
+
+    /** 豆包 Cookie 里的 sessionid（账号唯一标识）；没有返回空串。 */
+    public static String doubaoSessionId(String cookie) {
+        if (cookie == null || cookie.isEmpty()) {
+            return "";
+        }
+        for (String p : cookie.split(";")) {
+            p = p.trim();
+            if (p.startsWith("sessionid=")) {
+                return p.substring("sessionid=".length()).trim();
+            }
+        }
+        return "";
+    }
+
+    /** 按 sessionid 去重：保留首次出现的位置，内容用最后一次写入的。 */
+    private static JSONArray dedupeDoubao(JSONArray arr) {
+        if (arr == null) {
+            return new JSONArray();
+        }
+        java.util.LinkedHashMap<String, JSONObject> byKey = new java.util.LinkedHashMap<String, JSONObject>();
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.optJSONObject(i);
+            if (o == null) {
+                continue;
+            }
+            String sid = doubaoSessionId(o.optString("cookie", ""));
+            // 没有 sessionid 的（手工填的坏数据）不合并，各留各的
+            String key = sid.isEmpty() ? ("__noid_" + i) : sid;
+            byKey.put(key, o);
+        }
+        JSONArray out = new JSONArray();
+        for (JSONObject o : byKey.values()) {
+            out.put(o);
+        }
+        return out;
     }
 }

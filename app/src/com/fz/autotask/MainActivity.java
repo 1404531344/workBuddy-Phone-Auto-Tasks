@@ -1268,11 +1268,28 @@ public class MainActivity extends Activity {
                 o.put("name", nick.trim());
                 o.put("cookie", cookie);
                 o.put("savedAt", data.getLongExtra("savedAt", System.currentTimeMillis()));
-                arr.put(o);
+                // 同一个 sessionid 只留一条：重新登录同一个号是「更新」，不是「再加一个」
+                String sid = com.fz.autotask.core.Config.doubaoSessionId(cookie);
+                int exist = -1;
+                for (int i = 0; i < arr.length(); i++) {
+                    org.json.JSONObject x = arr.optJSONObject(i);
+                    if (x != null && !sid.isEmpty()
+                            && sid.equals(com.fz.autotask.core.Config.doubaoSessionId(x.optString("cookie", "")))) {
+                        exist = i;
+                        break;
+                    }
+                }
+                boolean wasUpdate = exist >= 0;
+                if (wasUpdate) {
+                    arr.put(exist, o);
+                } else {
+                    arr.put(o);
+                    exist = arr.length() - 1;
+                }
                 cfg.saveDoubaoAccounts(arr);
-                toast("已添加 " + nick.trim());
+                toast((wasUpdate ? "已更新 " : "已添加 ") + nick.trim());
                 // 添加后立即签到
-                doubaoSignOne(arr.length() - 1);
+                doubaoSignOne(exist);
             } catch (Throwable ignored) {}
             if (!onHome) {
                 showDoubaoDetail();
