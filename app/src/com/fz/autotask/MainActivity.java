@@ -2932,9 +2932,9 @@ public class MainActivity extends Activity {
     private void pickReportCount() {
         final int[] vals = {3, 5, 10};
         String[] items = new String[]{
-                "3 条 · 最快（每个账号约 3 秒）",
-                "5 条 · 推荐（每个账号约 5 秒）",
-                "10 条 · 最全（每个账号约 9 秒）"
+                "3 条 · 够用（每个账号约 3 秒）",
+                "5 条 · 保险（每个账号约 5 秒）",
+                "10 条 · 最保险（每个账号约 9 秒）"
         };
         int cur = cfg.reportCount();
         int checked = 0;
@@ -2944,7 +2944,7 @@ public class MainActivity extends Activity {
             }
         }
         new android.app.AlertDialog.Builder(this)
-                .setTitle("活跃上报条数（现在 " + cur + " 条）")
+                .setTitle("活跃上报条数（现在 " + cur + " 条）\n奖励只看当天有没有活跃，1 条就算，3 条足够")
                 .setSingleChoiceItems(items, checked, new android.content.DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(android.content.DialogInterface d, int which) {
@@ -2955,6 +2955,8 @@ public class MainActivity extends Activity {
                             refreshingHome = true;
                             showHome();
                             refreshingHome = false;
+                        } else {
+                            renderAccounts();
                         }
                     }
                 })

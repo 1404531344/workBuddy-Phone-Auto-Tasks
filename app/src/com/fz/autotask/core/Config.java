@@ -119,7 +119,7 @@ public final class Config {
 
     /** 每次活跃上报连发几条（BuddySwitch 的 activity_report_count，默认 5）。 */
     public int reportCount() {
-        int n = sp.getInt(K_REPORT_COUNT, 5);
+        int n = sp.getInt(K_REPORT_COUNT, 3);
         return n < 1 ? 1 : Math.min(n, 20);
     }
 
