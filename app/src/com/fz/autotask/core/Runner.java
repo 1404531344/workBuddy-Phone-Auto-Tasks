@@ -310,9 +310,24 @@ public final class Runner {
         return s;
     }
 
+    /**
+     * 签到点里存的是 "HH:mm"，而定时路径传进来的是 SlotGuard 的全串 "yyyy-MM-dd HH:mm"：
+     * 只比最后 5 位，否则两边永远不相等，模块会被自己的签到点全过滤掉。
+     */
     private static boolean containsSlot(String[] slots, String slot) {
+        if (slot == null) {
+            return false;
+        }
+        String hm = slot.length() > 5 ? slot.substring(slot.length() - 5) : slot;
         for (String s : slots) {
-            if (s != null && s.trim().equals(slot)) {
+            if (s == null) {
+                continue;
+            }
+            String v = s.trim();
+            if (v.length() > 5) {
+                v = v.substring(v.length() - 5);
+            }
+            if (v.equals(hm)) {
                 return true;
             }
         }
