@@ -209,7 +209,7 @@ public class MainActivity extends Activity {
 
         TextView sub = new TextView(this);
         sub.setText(cfg.autoOn()
-                ? ("每天 " + AlarmScheduler.display(cfg.times()) + " 按各模块签到点跑；当天签过的模块后面不再重复，结束后只发一条通知")
+                ? ("每天 " + AlarmScheduler.display(cfg.times()) + " 按各模块签到点跑；当天签过或连续失败 3 次的模块后面不再重试，结束后只发一条通知")
                 : "已关闭自动运行：点右上角齿轮开启，也可以自己点「一键签到」");
         sub.setTextSize(12);
         sub.setTextColor(0xFF667085);
@@ -607,7 +607,7 @@ public class MainActivity extends Activity {
         input.setHint("01:40,09:00,21:00");
         new android.app.AlertDialog.Builder(this)
                 .setTitle("每天几点执行（可写多个）")
-                .setMessage("多个时间用逗号隔开，例如：\n00:00,09:00,21:00\n每个模块只在它自己的签到点跑（卡片右上角可改），当天签过的模块后面不再重复，跑完只发一条通知。")
+                .setMessage("多个时间用逗号隔开，例如：\n00:00,09:00,21:00\n每个模块只在它自己的签到点跑（卡片右上角可改），当天签过或连续失败 3 次的模块后面不再重试，跑完只发一条通知。")
                 .setView(input)
                 .setPositiveButton("保存", new android.content.DialogInterface.OnClickListener() {
                     @Override

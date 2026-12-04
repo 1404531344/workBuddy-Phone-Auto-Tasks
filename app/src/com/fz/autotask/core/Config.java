@@ -28,6 +28,7 @@ public final class Config {
     public static final String K_DOUBAO_STAT = "doubao_sign_cache"; // 按 sessionid 存上次签到结果 {days,credit,date,signed,reward}
     public static final String K_MODULE_SLOTS = "module_slots"; // 各模块的签到点 {id: "09:00,21:00"}，没有=全部时段
     public static final String K_MODULE_DONE = "module_done";   // 各模块最近一次签成功的日期 {id: "2026-12-03"}
+    public static final String K_MODULE_FAIL = "module_fail";   // 各模块当天自动跑失败次数 {id: {d:"yyyy-MM-dd", n:2}}
 
     public static final String K_AUTO = "auto_on";           // 是否开启「每天自动运行」，默认关
     public static final String K_SELFTEST_AT = "selftest_at";     // 自检闹钟计划时间
@@ -192,6 +193,47 @@ public final class Config {
             JSONObject all = new JSONObject(sp.getString(K_MODULE_DONE, "{}"));
             all.put(id, today());
             sp.edit().putString(K_MODULE_DONE, all.toString()).apply();
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** 这个模块今天自动跑失败了几次（成功一次就清零，跨天自动归零）。 */
+    public int moduleFailCount(String id) {
+        try {
+            JSONObject all = new JSONObject(sp.getString(K_MODULE_FAIL, "{}"));
+            JSONObject o = all.optJSONObject(id);
+            if (o == null || !today().equals(o.optString("d", ""))) {
+                return 0;
+            }
+            return o.optInt("n", 0);
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    /** 记一次失败；到上限后当天不再自动重试，避免一直补签刷屏。 */
+    public void bumpModuleFail(String id) {
+        try {
+            JSONObject all = new JSONObject(sp.getString(K_MODULE_FAIL, "{}"));
+            JSONObject o = all.optJSONObject(id);
+            int n = 0;
+            if (o != null && today().equals(o.optString("d", ""))) {
+                n = o.optInt("n", 0);
+            }
+            o = new JSONObject();
+            o.put("d", today());
+            o.put("n", n + 1);
+            all.put(id, o);
+            sp.edit().putString(K_MODULE_FAIL, all.toString()).apply();
+        } catch (Exception ignored) {
+        }
+    }
+
+    public void clearModuleFail(String id) {
+        try {
+            JSONObject all = new JSONObject(sp.getString(K_MODULE_FAIL, "{}"));
+            all.remove(id);
+            sp.edit().putString(K_MODULE_FAIL, all.toString()).apply();
         } catch (Exception ignored) {
         }
     }

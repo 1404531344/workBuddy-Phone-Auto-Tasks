@@ -48,6 +48,12 @@ public final class Runner {
     private static final java.util.Set<String> DAILY_ONCE =
             new java.util.HashSet<String>(java.util.Arrays.asList("doubao"));
 
+    /**
+     * 单个模块每天自动跑最多失败几次。失败不登记时段，闹钟/看门狗/打开 App 都会再触发一遍，
+     * 账号 token 过期这种「一直失败」的情况就会整天补签刷屏，所以失败累计到上限当天就收手。
+     */
+    private static final int MAX_FAIL_PER_DAY = 3;
+
     public static boolean runModules(Context ctx, java.util.Collection<String> only) {
         return runModules(ctx, only, null);
     }
@@ -88,6 +94,12 @@ public final class Runner {
                 if (DAILY_ONCE.contains(m.id()) && cfg.moduleDoneToday(m.id())) {
                     Log.i(TAG, "skip " + m.id() + ": 今天已签过");
                     skippedDone.add(m.name() + "（今天已签）");
+                    continue;
+                }
+                // 今天自动跑已经失败够次数了：不再补签，等明天（手动点仍然能跑）
+                if (cfg.moduleFailCount(m.id()) >= MAX_FAIL_PER_DAY) {
+                    Log.i(TAG, "skip " + m.id() + ": 今天已失败 " + MAX_FAIL_PER_DAY + " 次");
+                    skippedDone.add(m.name() + "（今天已失败 " + MAX_FAIL_PER_DAY + " 次，明天再试）");
                     continue;
                 }
             }
@@ -145,6 +157,15 @@ public final class Runner {
             // 自动跑成功 → 记下「今天这个模块签过了」，后面时段不再重复
             if (autoSlot != null && !failed[i] && !out[i].contains("跳过")) {
                 cfg.markModuleDone(runnable.get(i).id());
+            }
+            // 手动跑成功说明问题已经修好（比如重新登录过）：清掉失败计数，别让计数把后面的时
+            // 段继续拦着；手动也不算「今天签过」，定时该跑还跑。
+            if (!failed[i] && !out[i].contains("跳过")) {
+                cfg.clearModuleFail(runnable.get(i).id());
+            }
+            // 失败次数按天累计：够了就不再自动补签，避免 token 过期这类问题全天反复重试
+            if (autoSlot != null && failed[i] && !out[i].contains("跳过")) {
+                cfg.bumpModuleFail(runnable.get(i).id());
             }
             lines.add(out[i]);
             if (failed[i]) {
